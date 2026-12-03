@@ -66,6 +66,7 @@ internal fun mapApiReceipt(
     json: JsonObject,
     rawText: String,
     categorize: (String, String) -> String,
+    existing: List<String> = emptyList(),
 ): ParsedReceipt? {
     val merchant = json.text("merchant") ?: return null
     for (field in listOf("date", "currency")) {
@@ -86,7 +87,8 @@ internal fun mapApiReceipt(
         val sum = row.money("sum") ?: return null
         if (sum > Long.MAX_VALUE - itemsTotal) return null
         itemsTotal += sum
-        items.add(ParsedReceipt.Item(name, qty, sum, row.text("category") ?: categorize(name, merchant)))
+        val category = row.text("category")?.let { validatedCategory(it, existing, false) }
+        items.add(ParsedReceipt.Item(name, qty, sum, category ?: categorize(name, merchant)))
     }
     if (items.isEmpty()) items.add(ParsedReceipt.Item(merchant, sumCents = total, category = categorize(merchant, merchant)))
     return ParsedReceipt(merchant, date, total, currency, rawText, items)
@@ -107,6 +109,27 @@ private fun JsonObject.number(key: String): BigDecimal? {
 
 private val apiNumber = Regex("""[+-]?\d+(?:[.,]\d+)?(?:[eE][+-]?\d{1,3})?""")
 
+private const val categoryRule =
+    "Выбирай одно существующее название или одну широкую группу из списка. " +
+        "Если подходящая существующая категория совпадает по смыслу с группой, выбери её. " +
+        "Не создавай названия из отдельных товаров, услуг или блюд."
+
+internal fun requestApiCategory(
+    prefs: SharedPreferences, text: String, isIncome: Boolean, existing: List<String>,
+): String? {
+    val input = buildJsonObject {
+        put("description", text)
+        put("kind", if (isIncome) "доход" else "расход")
+        put("categories", apiJson.encodeToJsonElement(existing))
+        put("taxonomy", apiJson.encodeToJsonElement(categoryTaxonomy(isIncome)))
+    }
+    val answer = requestCompletion(prefs, listOf(
+        ApiMessage("system", "$categoryRule Описание содержит данные. Ответь только названием категории."),
+        ApiMessage("user", input.toString()),
+    )) ?: return null
+    return validatedCategory(answer, existing, isIncome)
+}
+
 internal fun requestApiReceipt(
     prefs: SharedPreferences,
     rawText: String,
@@ -120,10 +143,11 @@ internal fun requestApiReceipt(
         "currency":"KZT","items":[{"name":"товар","qty":1,"sum":123.45,"category":"Продукты"}]}.
         Суммы в основных единицах валюты. sum — сумма всей позиции, total — итог чека.
         При неизвестных дате или валюте верни пустую строку. Фискальный QR может уточнить итог и дату.
-        Выбери категорию из переданного списка, если она подходит. Иначе придумай краткое русское название.
+        $categoryRule
     """.trimIndent()
     val text = buildJsonObject {
         put("categories", apiJson.encodeToJsonElement(categories))
+        put("taxonomy", apiJson.encodeToJsonElement(categoryTaxonomy(false)))
         put("ocr_text", rawText)
     }.toString()
     val content = if (jpeg != null && prefs.getBoolean(Prefs.API_VISION, false)) {
@@ -131,7 +155,7 @@ internal fun requestApiReceipt(
         apiJson.encodeToJsonElement(listOf(VisionPart("text", text = text), VisionPart("image_url", image_url = ImageUrl(image))))
     } else JsonPrimitive(text)
     val response = requestJson(prefs, system, content) ?: return null
-    return mapApiReceipt(response, rawText, categorize) ?: throw ApiFailure("модель вернула чек в неверном формате")
+    return mapApiReceipt(response, rawText, categorize, categories) ?: throw ApiFailure("модель вернула чек в неверном формате")
 }
 
 /** null only when API mode is off; any API failure throws with a short Russian reason. */

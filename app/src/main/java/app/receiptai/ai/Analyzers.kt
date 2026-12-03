@@ -32,7 +32,18 @@ object Analyzers {
      * Returns a broad category name: an existing one when similar ("Кофе" -> "Кафе и рестораны"), otherwise a new
      * general group, never an item-level name. API mode asks the model (falls back to local on failure).
      */
-    suspend fun categorize(c: Context, text: String, isIncome: Boolean): String = TODO("round 5: Codex")
+    suspend fun categorize(c: Context, text: String, isIncome: Boolean): String = withContext(Dispatchers.IO) {
+        val dao = AppDatabase.get(c).dao()
+        val existing = dao.categoryNames(isIncome)
+        val remote = try {
+            requestApiCategory(Prefs.get(c), text, isIncome, existing)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        remote ?: dao.categorizer().suggest(text, isIncome, existing)
+    }
 
     private val chatMutex = Mutex()
 
@@ -45,15 +56,16 @@ object Analyzers {
         withContext(Dispatchers.IO) {
             val prefs = Prefs.get(c)
             val model = AppDatabase.get(c).dao().categorizer()
+            val classify = { name: String, merchant: String -> model.suggest(name, false, categories, merchant) }
             var apiError: String? = null
             val remote = try {
-                requestApiReceipt(prefs, rawText, jpeg, categories, model::category)
+                requestApiReceipt(prefs, rawText, jpeg, categories, classify)
             } catch (e: Exception) {
                 apiError = apiErrorText(e)
                 null
             }
             val receipt = remote ?: parseLocalReceipt(rawText).apply {
-                items.forEach { it.category = model.category(it.name, merchant) }
+                items.forEach { it.category = classify(it.name, merchant) }
                 if (apiError != null) warning = "ИИ через API недоступен: $apiError. Чек разобран локально, проверьте позиции."
             }
             if (receipt.currency.isBlank()) {
@@ -204,6 +216,10 @@ object Analyzers {
         else (apiTips + listOfNotNull(report.merchantInsight())).joinToString("\n")
     }
 }
+
+internal suspend fun ReceiptDao.categoryNames(isIncome: Boolean): List<String> =
+    if (isIncome) incomeByCategory(Long.MIN_VALUE, Long.MAX_VALUE).map { it.category }.filter(String::isNotBlank)
+    else categories().map(Category::name)
 
 private suspend fun ReceiptDao.chatReport(
     period: ChatPeriod,

@@ -46,7 +46,7 @@ class AnalyzerLogicTest {
             }
             ```
         """.trimIndent())
-        val result = checkNotNull(mapApiReceipt(json, "original OCR", Categorizer()::category))
+        val result = checkNotNull(mapApiReceipt(json, "original OCR", Categorizer()::category, listOf("Выпечка")))
 
         assertEquals("Small", result.merchant)
         assertEquals("KZT", result.currency)

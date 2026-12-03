@@ -90,7 +90,9 @@ internal fun chatIntent(question: String, category: String?): ChatIntent {
         "лимит" in text || "бюджет" in text || "перерасход" in text -> ChatIntent.BUDGET
         "остат" in text || "остал" in text || "баланс" in text -> ChatIntent.BALANCE
         comparison.containsMatchIn(text) -> ChatIntent.COMPARE
-        "мерчант" in text || "где больше" in text || ("магазин" in text && category == null) -> ChatIntent.MERCHANTS
+        "мерчант" in text || "где больше" in text ||
+            ("магазин" in text && (category == null || "топ" in text || "в каких" in text || "больше всего" in text)) ->
+            ChatIntent.MERCHANTS
         "больше всего" in text || "крупнейш" in text || "самая дорогая категори" in text -> ChatIntent.BIGGEST
         "доход" in text || "заработ" in text -> ChatIntent.INCOME
         "трат" in text || "расход" in text || "ушло" in text || "купил" in text || "сколько" in text ->
