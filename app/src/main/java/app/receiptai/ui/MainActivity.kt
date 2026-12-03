@@ -106,7 +106,9 @@ class MainActivity : AppCompatActivity() {
         updateMonthLabel()
 
         if (savedInstanceState == null) {
+            val sharing = intent?.action == Intent.ACTION_SEND
             handleIncomingIntent(intent)
+            if (!sharing) offerDraftRestore()
         }
     }
 
@@ -425,8 +427,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openReceiptEditor(parsed: ParsedReceipt, source: String, fileUri: String?) {
-        DraftHolder.set(parsed, source, fileUri)
+        DraftStore.save(this, parsed, source, fileUri)
         startActivity(Intent(this, ReceiptActivity::class.java))
+    }
+
+    /** The app was closed while a new receipt was being reviewed: offer to continue it. */
+    private fun offerDraftRestore() {
+        if (!DraftStore.exists(this)) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_draft_title)
+            .setMessage(R.string.dialog_draft_body)
+            .setCancelable(false)
+            .setPositiveButton(R.string.action_continue) { _, _ ->
+                startActivity(Intent(this, ReceiptActivity::class.java))
+            }
+            .setNegativeButton(R.string.action_discard) { _, _ ->
+                ReceiptFiles.deleteOwned(this, DraftStore.load(this)?.fileUri)
+                DraftStore.clear(this)
+            }
+            .show()
     }
 
     private data class MonthSnapshot(

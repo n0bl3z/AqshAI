@@ -30,6 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.FileOutputStream
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -40,24 +42,47 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-/** In-memory transfer of a freshly parsed receipt from MainActivity to ReceiptActivity. */
-object DraftHolder {
-    private var receipt: ParsedReceipt? = null
-    private var source: String = Source.MANUAL
-    private var fileUri: String? = null
+/** Unsaved new receipt kept on disk: survives rotation, process death and an app restart. */
+object DraftStore {
+    class Draft(val receipt: ParsedReceipt, val source: String, val fileUri: String?)
 
-    fun set(r: ParsedReceipt, src: String, uri: String?) {
-        receipt = r
-        source = src
-        fileUri = uri
+    private fun file(c: Context) = File(c.filesDir, "draft.json")
+
+    fun exists(c: Context): Boolean = file(c).exists()
+
+    fun save(c: Context, r: ParsedReceipt, source: String, fileUri: String?) {
+        val items = JSONArray()
+        for (i in r.items) {
+            items.put(JSONObject().put("name", i.name).put("qty", i.qty).put("sum", i.sumCents).put("category", i.category))
+        }
+        val json = JSONObject().put("merchant", r.merchant).put("date", r.dateMillis).put("total", r.totalCents)
+            .put("currency", r.currency).put("raw", r.rawText).put("warning", r.warning).put("items", items)
+            .put("source", source).put("fileUri", fileUri ?: JSONObject.NULL)
+        val tmp = File(c.filesDir, "draft.json.tmp")
+        tmp.writeText(json.toString(), Charsets.UTF_8)
+        if (!tmp.renameTo(file(c))) { tmp.copyTo(file(c), overwrite = true); tmp.delete() }
     }
 
-    fun take(): Triple<ParsedReceipt?, String, String?> {
-        val res = Triple(receipt, source, fileUri)
-        receipt = null
-        source = Source.MANUAL
-        fileUri = null
-        return res
+    /** null when there is no draft or it is unreadable (a broken draft must not crash the app). */
+    fun load(c: Context): Draft? = try {
+        val j = JSONObject(file(c).readText(Charsets.UTF_8))
+        val arr = j.getJSONArray("items")
+        val items = MutableList(arr.length()) {
+            val o = arr.getJSONObject(it)
+            ParsedReceipt.Item(o.optString("name"), o.optDouble("qty", 1.0), o.optLong("sum"), o.optString("category"))
+        }
+        Draft(
+            ParsedReceipt(j.optString("merchant"), j.optLong("date"), j.optLong("total"), j.optString("currency"),
+                j.optString("raw"), items, j.optString("warning")),
+            j.optString("source", Source.MANUAL),
+            if (j.isNull("fileUri")) null else j.optString("fileUri"),
+        )
+    } catch (_: Exception) {
+        null
+    }
+
+    fun clear(c: Context) {
+        file(c).delete()
     }
 }
 

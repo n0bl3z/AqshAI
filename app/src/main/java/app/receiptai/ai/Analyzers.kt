@@ -24,11 +24,16 @@ object Analyzers {
         withContext(Dispatchers.IO) {
             val prefs = Prefs.get(c)
             val model = AppDatabase.get(c).dao().categorizer()
-            val remote = if (prefs.getString(Prefs.AI_MODE, Prefs.MODE_LOCAL) == Prefs.MODE_API) {
+            var apiError: String? = null
+            val remote = try {
                 requestApiReceipt(prefs, rawText, jpeg, categories, model::category)
-            } else null
+            } catch (e: Exception) {
+                apiError = apiErrorText(e)
+                null
+            }
             val receipt = remote ?: parseLocalReceipt(rawText).apply {
                 items.forEach { it.category = model.category(it.name, merchant) }
+                if (apiError != null) warning = "ИИ через API недоступен: $apiError. Чек разобран локально, проверьте позиции."
             }
             if (receipt.currency.isBlank()) {
                 receipt.currency = prefs.getString(Prefs.CURRENCY, Prefs.DEF_CURRENCY).orEmpty().ifBlank { Prefs.DEF_CURRENCY }
@@ -60,7 +65,7 @@ object Analyzers {
         val data = JSONObject().put("income_cents", incomeCents)
             .put("minimum_savings_cents", minimumSavings(incomeCents))
             .put("three_month_spending_cents", JSONObject(history.associate { it.categoryId.toString() to it.sumCents }))
-        val response = requestJson(Prefs.get(c), budgetPrompt, data.toString())
+        val response = runCatching { requestJson(Prefs.get(c), budgetPrompt, data.toString()) }.getOrNull()
         response?.let { mapApiBudget(it, incomeCents, namesById) }
             ?: localBudget(incomeCents, history.associate { it.name to it.sumCents })
     }
@@ -82,7 +87,7 @@ object Analyzers {
         val data = JSONObject().put("spent_cents", report.spent)
             .put("previous_spent_cents", report.previousSpent).put("income_cents", report.income)
             .put("categories", JSONArray(report.categories.map(::categoryTotals)))
-        val response = requestJson(Prefs.get(c), insightsPrompt, data.toString())
+        val response = runCatching { requestJson(Prefs.get(c), insightsPrompt, data.toString()) }.getOrNull()
         val apiTips = response?.optJSONArray("tips")?.toTips(report.categories.associateBy(CategorySum::categoryId))
         if (apiTips == null) report.localInsights()
         else (apiTips + listOfNotNull(report.merchantInsight())).joinToString("\n")

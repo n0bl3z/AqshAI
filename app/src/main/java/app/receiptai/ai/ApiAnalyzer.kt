@@ -5,11 +5,15 @@ import android.util.Base64
 import app.receiptai.core.ParsedReceipt
 import app.receiptai.core.Prefs
 import java.math.BigDecimal
+import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URL
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 internal fun mapApiReceipt(
@@ -78,48 +82,62 @@ internal fun requestApiReceipt(
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
     } else text
     val response = requestJson(prefs, system, content) ?: return null
-    return mapApiReceipt(response, rawText, categorize)
+    return mapApiReceipt(response, rawText, categorize) ?: throw IOException("модель вернула чек в неверном формате")
 }
 
+/** null only when API mode is off; any API failure throws with a short Russian reason. */
 internal fun requestJson(prefs: SharedPreferences, system: String, content: Any): JSONObject? {
     if (prefs.getString(Prefs.AI_MODE, Prefs.MODE_LOCAL) != Prefs.MODE_API) return null
     val key = prefs.getString(Prefs.API_KEY, "").orEmpty().trim() // empty is valid: Ollama/LM Studio need no key
     val url = prefs.getString(Prefs.API_URL, Prefs.DEF_API_URL).orEmpty().trim().trimEnd('/')
     val model = prefs.getString(Prefs.API_MODEL, Prefs.DEF_API_MODEL).orEmpty().trim()
-    if (model.isEmpty()) return null
+    if (model.isEmpty()) throw IOException("не указана модель")
     val request = JSONObject().put("model", model)
         .put("response_format", JSONObject().put("type", "json_object"))
         .put("messages", JSONArray()
             .put(JSONObject().put("role", "system").put("content", system))
             .put(JSONObject().put("role", "user").put("content", content)))
 
-    return try {
-        val endpoint = URL("$url/chat/completions")
-        if (endpoint.protocol !in listOf("http", "https")) return null
-        val connection = endpoint.openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 30_000
-            connection.readTimeout = 90_000 // vision models on a home PC can be slow
-            connection.instanceFollowRedirects = false
-            connection.doOutput = true
-            if (key.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $key")
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            val bytes = request.toString().toByteArray(Charsets.UTF_8)
-            connection.setFixedLengthStreamingMode(bytes.size)
-            connection.outputStream.use { it.write(bytes) }
-            if (connection.responseCode !in 200..299) return null
-            val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val answer = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-                ?.text("content") ?: return null
-            // Local models often ignore response_format and wrap the JSON in ``` fences or prose.
-            JSONObject(answer.substring(answer.indexOf('{'), answer.lastIndexOf('}') + 1))
-        } finally {
-            connection.disconnect()
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
+    val endpoint = try { URL("$url/chat/completions") } catch (_: Exception) { null }
+    if (endpoint == null || endpoint.protocol !in listOf("http", "https")) throw IOException("неверный адрес API")
+    val connection = endpoint.openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 90_000 // vision models on a home PC can be slow
+        connection.instanceFollowRedirects = false
+        connection.doOutput = true
+        if (key.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $key")
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        val bytes = request.toString().toByteArray(Charsets.UTF_8)
+        connection.setFixedLengthStreamingMode(bytes.size)
+        connection.outputStream.use { it.write(bytes) }
+        val code = connection.responseCode
+        if (code !in 200..299) throw IOException(
+            when (code) {
+                401, 403 -> "неверный API-ключ ($code)"
+                404 -> "адрес или модель не найдены (404)"
+                429 -> "превышен лимит запросов (429)"
+                else -> "ошибка сервера $code"
+            }
+        )
+        val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val answer = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+            ?.text("content") ?: throw IOException("пустой ответ модели")
+        // Local models often ignore response_format and wrap the JSON in ``` fences or prose.
+        val start = answer.indexOf('{')
+        val end = answer.lastIndexOf('}')
+        if (start < 0 || end < start) throw IOException("модель ответила не JSON")
+        return JSONObject(answer.substring(start, end + 1))
+    } finally {
+        connection.disconnect()
     }
+}
+
+/** Short Russian reason for an API failure, safe to show (never contains the key). */
+internal fun apiErrorText(e: Exception): String = when (e) {
+    is SocketTimeoutException -> "сервер не ответил вовремя"
+    is UnknownHostException, is ConnectException -> "нет связи с сервером"
+    is JSONException -> "непонятный ответ модели"
+    else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
 }

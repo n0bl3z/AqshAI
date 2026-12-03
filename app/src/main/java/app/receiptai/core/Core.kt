@@ -11,6 +11,7 @@ data class ParsedReceipt(
     var currency: String = "",     // ISO code, "" = Prefs default
     var rawText: String = "",
     val items: MutableList<Item> = mutableListOf(),
+    var warning: String = "",      // shown to the user once, e.g. "API failed, parsed locally"
 ) {
     data class Item(
         var name: String = "",

@@ -25,6 +25,7 @@ import app.receiptai.data.Source
 import app.receiptai.databinding.ActivityReceiptBinding
 import app.receiptai.databinding.ItemReceiptEditBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +48,7 @@ class ReceiptActivity : AppCompatActivity() {
     private val itemRows = mutableListOf<ItemRowHolder>()
     private var duplicateConfirmed = false
     private var saved = false
+    private var draftReady = false // don't overwrite the stored draft before it is shown
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,9 +76,18 @@ class ReceiptActivity : AppCompatActivity() {
         loadInitialData()
     }
 
+    override fun onPause() {
+        super.onPause()
+        // onPause is the last callback guaranteed before the process may be killed.
+        if (receiptId == 0L && draftReady && !saved) DraftStore.save(this, buildParsedReceipt(), source, fileUri)
+    }
+
     override fun onDestroy() {
-        // An abandoned new draft leaves its copied photo/PDF behind in filesDir: drop it.
-        if (isFinishing && !saved && receiptId == 0L) ReceiptFiles.deleteOwned(this, fileUri)
+        if (isFinishing && receiptId == 0L) {
+            // Saved, or abandoned with Back: the draft is done. An abandoned one also drops its copied photo/PDF.
+            if (!saved) ReceiptFiles.deleteOwned(this, fileUri)
+            DraftStore.clear(this)
+        }
         previewBitmap?.recycle()
         previewBitmap = null
         super.onDestroy()
@@ -136,13 +147,17 @@ class ReceiptActivity : AppCompatActivity() {
                     return@launch
                 }
             } else {
-                val (draft, src, uri) = DraftHolder.take()
-                source = src
-                fileUri = uri
-                parsed = draft ?: ParsedReceipt()
+                val draft = withContext(Dispatchers.IO) { DraftStore.load(this@ReceiptActivity) }
+                source = draft?.source ?: Source.MANUAL
+                fileUri = draft?.fileUri
+                parsed = draft?.receipt ?: ParsedReceipt()
             }
 
             bindReceipt(parsed)
+            draftReady = true
+            if (parsed.warning.isNotBlank()) {
+                Snackbar.make(b.root, parsed.warning, Snackbar.LENGTH_LONG).setDuration(8000).show()
+            }
             loadPreviewPhoto()
 
             if (receiptId == 0L && (parsed.merchant.isNotBlank() || parsed.totalCents > 0L || parsed.items.isNotEmpty())) {
