@@ -405,7 +405,8 @@ object TextExtractor {
             api.recycle()
             error("Не удалось инициализировать OCR (Tesseract)")
         }
-        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+        // A receipt is one column of text: AUTO layout analysis splits it and drops item and total lines.
+        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
         tessApi = api
         return api
     }

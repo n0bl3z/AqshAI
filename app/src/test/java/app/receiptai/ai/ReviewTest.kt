@@ -67,4 +67,36 @@ class ReviewTest {
         assertEquals("нет связи с сервером", apiErrorText(java.net.UnknownHostException("api.openai.com")))
         assertEquals("неверный API-ключ (401)", apiErrorText(java.io.IOException("неверный API-ключ (401)")))
     }
+
+    @Test
+    fun realTesseractOutputOfReceiptPhoto() {
+        // Verbatim Tesseract 5 (tessdata_fast rus+eng, PSM 6) output for a blurred phone photo of a receipt.
+        val r = parseLocalReceipt(
+            """
+            Too "Magnum Cash&Carry"
+            г. Алматы, ПР. Абая 10
+            БИН 123456789012
+            КАССОВЫЙ ЧЕК № 4521
+            Смена 112 Кассир: Айгерим
+            93.12.2026 14:25
+            Молоко 3,2% in
+            2 x 450,90 = 900,00
+            Хлеб Бородинский
+            4 x 230,00 = 230,00
+            яйцо C1 10wT
+            4 x 890,00 = 890,00
+            Пакет майка
+            1 x 30,00 = 30,00
+            ИТОГО: 2 950,00
+            Наличными: 3 900,00
+            Сдача: 950,00
+            НДС 12%: 219,64
+            on: 2948571039
+            """.trimIndent()
+        )
+        assertEquals(listOf(90000L, 23000L, 89000L, 3000L), r.items.map { it.sumCents })
+        assertEquals(205000L, r.totalCents) // misread "2 950" corrected by the item lines
+        assertEquals(listOf(2.0, 1.0, 1.0, 1.0), r.items.map { Math.round(it.qty * 1000) / 1000.0 })
+        assertTrue(r.merchant, r.merchant.contains("Magnum"))
+    }
 }

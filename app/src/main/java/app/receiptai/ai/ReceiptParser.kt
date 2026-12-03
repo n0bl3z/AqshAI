@@ -167,11 +167,20 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
         }
     }
     result.dateMillis = qrDate ?: result.dateMillis
-    result.totalCents = qrTotal ?: fiscalTotal ?: result.itemsSum()
+    val itemsSum = result.itemsSum()
+    // One misread digit in the total (0 -> 9) is likelier than every item line being wrong.
+    val total = fiscalTotal?.takeUnless { result.items.size >= 2 && oneDigitOff(it, itemsSum) }
+    result.totalCents = qrTotal ?: total ?: itemsSum
     if (result.items.isEmpty() && (qrTotal != null || fiscalTotal != null)) {
         result.items.add(ParsedReceipt.Item(result.merchant.ifBlank { "Покупка" }, sumCents = result.totalCents))
     }
     return result
+}
+
+private fun oneDigitOff(a: Long, b: Long): Boolean {
+    val x = a.toString()
+    val y = b.toString()
+    return x.length == y.length && x.indices.count { x[it] != y[it] } == 1
 }
 
 private fun isService(line: String): Boolean =
@@ -186,7 +195,13 @@ private fun parseItem(line: String, pendingName: String?): ParsedReceipt.Item? {
         val printedSum = row.groupValues.drop(4).firstOrNull(String::isNotBlank)
         val sum = if (printedSum == null) qty * price else ocrNumber(printedSum) ?: return null
         val cents = sum.toCents() ?: return null
-        return ParsedReceipt.Item(name, qty.toDouble().takeIf { it.isFinite() && it > 0 } ?: 1.0, cents)
+        // OCR misreads the quantity (1 -> 4) more often than both price and printed sum: trust sum / price.
+        // Only when sum / price is an exact quantity; otherwise the price itself was misread.
+        val exactQty = if (price.signum() > 0) sum.divide(price, 3, RoundingMode.HALF_UP) else null
+        val realQty = if (printedSum != null && exactQty != null && (qty * price).compareTo(sum) != 0 &&
+            (exactQty * price).compareTo(sum) == 0
+        ) exactQty else qty
+        return ParsedReceipt.Item(name, realQty.toDouble().takeIf { it.isFinite() && it > 0 } ?: 1.0, cents)
     }
     val named = namedPrice.matchEntire(line)
     val name = named?.groupValues?.get(1) ?: pendingName ?: return null
