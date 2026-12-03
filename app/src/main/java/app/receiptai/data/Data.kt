@@ -74,6 +74,15 @@ data class LearnedToken(val category: String, val token: String, val correction:
 
 data class MerchantSum(val merchant: String, val sumCents: Long)
 
+/** One line of the AI chat history. */
+@Entity(tableName = "chat")
+data class ChatMessage(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromUser: Boolean,
+    val text: String,
+    val timeMillis: Long = System.currentTimeMillis(),
+)
+
 /** Row of a "spent per category" report. Not a table. */
 data class CategorySum(val categoryId: Long, val name: String, val color: Int, val limitCents: Long, val sumCents: Long)
 
@@ -124,6 +133,10 @@ interface ReceiptDao {
     )
     suspend fun topMerchants(from: Long, to: Long): List<MerchantSum>
 
+    @Insert suspend fun insert(m: ChatMessage): Long
+    @Query("SELECT * FROM chat ORDER BY id") suspend fun chat(): List<ChatMessage>
+    @Query("DELETE FROM chat") suspend fun clearChat()
+
     @Query("SELECT * FROM learned_token ORDER BY category, token")
     suspend fun learnedTokens(): List<LearnedToken>
 
@@ -140,14 +153,27 @@ interface ReceiptDao {
     suspend fun deleteLearned(name: String)
 }
 
-@Database(entities = [Category::class, Receipt::class, Item::class, Income::class, LearnedToken::class], version = 1, exportSchema = false)
+// Installed builds are on v1: never drop user data, migrate.
+private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `chat` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`fromUser` INTEGER NOT NULL, `text` TEXT NOT NULL, `timeMillis` INTEGER NOT NULL)"
+        )
+    }
+}
+
+@Database(entities = [Category::class, Receipt::class, Item::class, Income::class, LearnedToken::class, ChatMessage::class],
+    version = 2, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ReceiptDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
         fun get(c: Context): AppDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(c.applicationContext, AppDatabase::class.java, "receiptai.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(c.applicationContext, AppDatabase::class.java, "receiptai.db")
+                .addMigrations(MIGRATION_1_2)
+                .build().also { instance = it }
         }
     }
 }

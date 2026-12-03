@@ -6,6 +6,7 @@ import app.receiptai.core.ParsedReceipt
 import app.receiptai.core.Prefs
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.CategorySum
+import app.receiptai.data.ChatMessage
 import app.receiptai.data.categorizer
 import app.receiptai.data.teach
 import java.util.Calendar
@@ -69,6 +70,16 @@ object Analyzers {
         response?.let { mapApiBudget(it, incomeCents, namesById) }
             ?: localBudget(incomeCents, history.associate { it.name to it.sumCents })
     }
+
+    /**
+     * AI chat about the user's money ("сколько я потратил на такси?", "как сэкономить?").
+     * Stores the question and the answer in the chat history and returns the answer.
+     * API mode: send aggregates only (no raw receipts); on API failure answer locally and say so. Never throws for API errors.
+     */
+    suspend fun chat(c: Context, question: String): ChatMessage = TODO("ai worker")
+
+    /** 3-5 short ready-made questions for empty chat / quick chips. */
+    fun chatSuggestions(): List<String> = TODO("ai worker")
 
     /** Short human-readable tips for [from, to): overspent budgets, growth, top merchants. */
     suspend fun insights(c: Context, fromMillis: Long, toMillis: Long): String = withContext(Dispatchers.IO) {

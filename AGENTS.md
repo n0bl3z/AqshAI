@@ -11,13 +11,16 @@ Build: `./gradlew :app:assembleDebug`, unit tests: `./gradlew :app:testDebugUnit
 4. AI auto-creates categories, assigns every item; user can fix, the local model learns.
 5. Income entries, monthly report per category, budgets per category, AI income split plan and insights. Duplicate receipt warning.
 
-## Module ownership (do not edit the other owner's files)
+## Module ownership — round 2 (redesign + in-app camera + AI chat)
 | Owner | Files |
 |---|---|
-| data/ai worker (Codex) | `data/**` (implement `Repo`, may ADD entities/queries, bump DB version), `ai/**`, `app/src/test/**` |
-| input/UI worker (Gemini) | `input/**`, `ui/**`, `res/layout/**`, `res/menu/**`, `res/drawable/**`, `res/values/strings.xml`, `AndroidManifest.xml` (activities only) |
-| coordinator | `core/**`, gradle files, this file |
+| camera + AI-chat worker (Codex) | `ui/camera/**` (implement CameraActivity), `ai/**`, `data/**` (may ADD queries), `app/src/test/**`, `res/layout/activity_camera.xml`, `res/values/strings_camera.xml`, `res/drawable/camera_*.xml` |
+| design/UI worker (Gemini) | `ui/**` except `ui/camera/**`, `input/**`, all other `res/**` (layouts, drawables, font, menu, values, themes), `<activity>` entries in the manifest except CameraActivity |
+| coordinator | `core/**`, gradle files, permissions/uses-feature in the manifest, this file |
 
-Contracts are the public signatures in `core/Core.kt` (ParsedReceipt, Prefs), `data/Data.kt` (entities, ReceiptDao, AppDatabase, Repo), `ai/Analyzers.kt`, `input/TextExtractor.kt`.
+Data invariants that must survive any UI rewrite: `DraftStore` (draft saved in ReceiptActivity.onPause, restore prompt on app start, cleared on save/Back), `ReceiptFiles.deleteOwned` on receipt delete and abandoned drafts, `configChanges` on activities that run OCR or edit a receipt, `ParsedReceipt.warning` shown to the user, duplicate warning, `ACTION_SEND` handling, `Analyzers.learn` on category change.
+DB is version 2 with a real migration: never bump the version without a `Migration`, never use destructive fallback (users have data).
+
+Contracts are the public signatures in `core/Core.kt` (ParsedReceipt, Prefs), `data/Data.kt` (entities, ReceiptDao, AppDatabase, Repo), `ai/Analyzers.kt` (incl. `chat`, `chatSuggestions`), `input/TextExtractor.kt`, `ui/camera/Camera.kt` (`ScanReceipt` result contract).
 Never change an existing contract signature silently: announce it to the other worker first.
 Money is always `long` minor units. Contract funs are `suspend` and switch to `Dispatchers.IO` themselves; UI calls them from `lifecycleScope`. No Compose (too heavy for weak phones).
