@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,7 +50,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -197,7 +197,7 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 128.dp + navBarBottom),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 140.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "hero") {
@@ -256,8 +256,9 @@ fun ProfileScreen(
 
             item(key = "settings_group") {
                 val badgeShape = MaterialShapes.Cookie6Sided.toShape()
-                OutlinedCard(
+                Card(
                     shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column {
@@ -466,7 +467,10 @@ fun ProfileScreen(
         val presets = remember { listOf("KZT", "RUB", "USD", "EUR", "UAH", "BYN", "UZS") }
         var currencyInput by remember(state.currency) { mutableStateOf(state.currency) }
 
-        ModalBottomSheet(onDismissRequest = { showCurrencySheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showCurrencySheet = false },
+            sheetState = rememberExpandedBottomSheetState(),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -34,10 +34,11 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -47,15 +48,10 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -67,8 +63,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
@@ -90,6 +86,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -398,62 +395,47 @@ fun RecurringScreen(
             } else {
                 item(key = "summary") {
                     val extras = ReceiptTheme.extraColors
-                    ElevatedCard(
-                        shape = RoundedCornerShape(24.dp),
+                    Card(
+                        shape = RoundedCornerShape(28.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.recurring_expenses_group),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = stringResource(
-                                            R.string.recurring_monthly_total,
-                                            Formatters.formatMoney(monthlyExpenses, state.currency),
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                            Column(modifier = Modifier.weight(1f)) {
+                                EyebrowText(text = stringResource(R.string.recurring_expenses_group))
+                                Spacer(Modifier.height(4.dp))
+                                MoneyText(
+                                    cents = monthlyExpenses,
+                                    currency = state.currency,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    minFontSize = 14.sp,
+                                    currencyScale = 0.56f,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text(
-                                        text = stringResource(R.string.recurring_incomes_group),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = stringResource(
-                                            R.string.recurring_monthly_total,
-                                            Formatters.formatMoney(monthlyIncomes, state.currency),
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = extras.income,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                            VerticalDivider(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                EyebrowText(text = stringResource(R.string.recurring_incomes_group))
+                                Spacer(Modifier.height(4.dp))
+                                MoneyText(
+                                    cents = monthlyIncomes,
+                                    currency = state.currency,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = extras.income,
+                                    minFontSize = 14.sp,
+                                    currencyScale = 0.56f,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
@@ -620,8 +602,9 @@ private fun SwipeableRecurringCard(
             Period.YEAR -> stringResource(R.string.recurring_period_year_adj)
             else -> stringResource(R.string.recurring_period_month_adj)
         }
-        OutlinedCard(
-            shape = RoundedCornerShape(22.dp),
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onEdit),
@@ -764,7 +747,7 @@ private fun RecurringEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberExpandedBottomSheetState(),
     ) {
         Column(
             modifier = Modifier

@@ -9,25 +9,29 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,14 +49,23 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import app.receiptai.R
 import app.receiptai.core.Prefs
 import app.receiptai.data.AccountBalance
+import app.receiptai.ui.theme.ReceiptTheme
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -127,8 +140,101 @@ fun AqshLogo(
 }
 
 /**
+ * Expressive multi-weight currency display:
+ * - Numeric value rendered in the heavy condensed display/title style (tabular numerals).
+ * - Currency symbol (`₸`, `₽`, `$`, `KZT`) rendered smaller (~44% of numeral size) and lighter weight
+ *   via [buildAnnotatedString] + [SpanStyle], matching the expressive financial reference hierarchy.
+ * - Uses [TextAutoSize.StepBased] on single-line text so amounts never overflow or clip at 360dp / 1.3x scale.
+ */
+@Composable
+fun MoneyText(
+    cents: Long,
+    currency: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = LocalContentColor.current,
+    showPlus: Boolean = false,
+    minFontSize: TextUnit = 13.sp,
+    currencyScale: Float = 0.48f,
+) {
+    val currencyFont = ReceiptTheme.voices.currencySuffix
+    val (numberStr, symbolStr) = remember(cents, currency, showPlus) {
+        Formatters.splitMoneyParts(cents, currency, showPlus = showPlus)
+    }
+    val baseSize = if (style.fontSize != TextUnit.Unspecified) style.fontSize else 24.sp
+    val suffixSize = (baseSize.value * currencyScale).coerceAtLeast(11f).sp
+    val effectiveMin = if (minFontSize.value < baseSize.value) minFontSize else (baseSize.value * 0.65f).coerceAtLeast(10f).sp
+
+    val annotated = remember(numberStr, symbolStr, suffixSize, currencyFont, color) {
+        buildAnnotatedString {
+            append(numberStr)
+            if (symbolStr.isNotEmpty()) {
+                append("\u2009") // thin space
+                withStyle(
+                    SpanStyle(
+                        fontFamily = currencyFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = suffixSize,
+                        letterSpacing = 0.4.sp,
+                        color = color.copy(alpha = 0.78f),
+                    ),
+                ) {
+                    append(symbolStr)
+                }
+            }
+        }
+    }
+
+    Text(
+        text = annotated,
+        style = style,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = effectiveMin,
+            maxFontSize = baseSize,
+            stepSize = 1.sp,
+        ),
+        modifier = modifier,
+    )
+}
+
+/**
+ * Eyebrow / category metadata voice: wide tracking, small-caps feel, distinct from headlines and body.
+ */
+@Composable
+fun EyebrowText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Text(
+        text = text.uppercase(Locale.getDefault()),
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Standard M3 1.5.0 expanded modal bottom sheet state (replaces deprecated rememberModalBottomSheetState
+ * while keeping tall sheets fully expanded above the keyboard).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberExpandedBottomSheetState(): SheetState =
+    rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+
+/**
  * Tonal round icon button matching the your-mix.png top-bar style with Material 3 Expressive
- * morph-on-press shapes and accessible 48dp touch target.
+ * morph-on-press shapes and guaranteed 48dp minimum touch target.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -149,7 +255,7 @@ fun TonalRoundIconButton(
             containerColor = containerColor,
             contentColor = contentColor,
         ),
-        modifier = modifier.size(44.dp),
+        modifier = modifier.minimumInteractiveComponentSize(),
     ) {
         Icon(
             imageVector = imageVector,
@@ -204,7 +310,9 @@ fun <T> ConnectedChoiceGroup(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp, stepSize = 1.sp),
                 )
             }
         }
@@ -282,14 +390,14 @@ fun StaggeredEntrance(
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val progress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
-    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     LaunchedEffect(animationsEnabled) {
         if (!animationsEnabled) {
             progress.snapTo(1f)
             return@LaunchedEffect
         }
-        val staggerMs = (index.coerceIn(0, 8) * 35L)
+        val staggerMs = (index.coerceIn(0, 6) * 28L)
         if (staggerMs > 0L) delay(staggerMs)
         progress.animateTo(1f, animationSpec = spatialSpec)
     }
@@ -298,7 +406,7 @@ fun StaggeredEntrance(
         modifier = modifier.graphicsLayer {
             val p = progress.value.coerceIn(0f, 1f)
             alpha = p
-            translationY = (1f - p) * 28f
+            translationY = (1f - p) * 20f
         },
     ) {
         content()

@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -365,10 +366,14 @@ private fun GalleryCard(entry: GalleryReceipt, fallbackCurrency: String, onOpenR
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(merchant, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(Formatters.formatDate(receipt.dateMillis), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            Text(
-                Formatters.formatMoney(receipt.totalCents, receipt.currency.ifBlank { fallbackCurrency }),
+            MoneyText(
+                cents = receipt.totalCents,
+                currency = receipt.currency.ifBlank { fallbackCurrency },
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.primary,
+                minFontSize = 13.sp,
+                currencyScale = 0.62f,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

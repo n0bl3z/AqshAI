@@ -1,5 +1,10 @@
 package app.receiptai.ui.theme
 
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.fonts.Font as NativeFont
+import android.graphics.fonts.FontFamily as NativeFontFamily
+import android.graphics.fonts.FontStyle as NativeFontStyle
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -14,6 +19,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -25,8 +31,9 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.receiptai.R
+import java.util.Locale
 
-// Full Material 3 tonal palette from seed #087F5B with a vibrant coral/terracotta tertiary accent
+// Full Material 3 tonal palette from seed #087F5B with a contrasting coral/terracotta tertiary accent
 // (used on Android 9-11; Android 12+ uses dynamic wallpaper color).
 private val SeedLightColorScheme = lightColorScheme(
     primary = Color(0xFF006B4D),
@@ -139,133 +146,237 @@ val ManropeFontFamily = FontFamily(
     Font(R.font.manrope_bold, FontWeight.Bold),
 )
 
-// Bundled OFL variable font (Rubik) for bold expressive display numerals & screen titles.
-@OptIn(ExperimentalTextApi::class)
-val DisplayFontFamily = FontFamily(
-    Font(
-        resId = R.font.rubik_variable,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600)),
-    ),
-    Font(
-        resId = R.font.rubik_variable,
-        weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(700)),
-    ),
-    Font(
-        resId = R.font.rubik_variable,
-        weight = FontWeight.ExtraBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(800)),
-    ),
-    Font(
-        resId = R.font.rubik_variable,
-        weight = FontWeight.Black,
-        variationSettings = FontVariation.Settings(FontVariation.weight(900)),
-    ),
+/**
+ * Distinct per-role Roboto Flex variable families, cached once per process.
+ *
+ * On Android 10+ (API 29+), we build each role directly through [android.graphics.fonts.Font.Builder]
+ * and [Typeface.CustomFallbackBuilder] so the variable axes (`wght`, `wdth`, `opsz`, `GRAD`) are baked
+ * natively into minikin/HarfBuzz and cannot be dropped by OEM `Paint.setFontVariationSettings` hooks
+ * (which caused the thin-display bug on HyperOS). On API 28, Compose's [FontVariation.Settings] is used.
+ */
+@Immutable
+data class AqshTypeVoices(
+    val displayHero: FontFamily,      // wght 900, wdth 74, opsz 64, GRAD 40 (giant condensed heavy money)
+    val displayMedium: FontFamily,    // wght 850, wdth 80, opsz 44, GRAD 20 (account/section giant numerals)
+    val displaySmall: FontFamily,     // wght 800, wdth 86, opsz 32, GRAD 10 (compact hero numerals)
+    val currencySuffix: FontFamily,   // wght 500, wdth 95, opsz 20, GRAD 0  (lighter currency symbol next to money)
+    val headlineLarge: FontFamily,    // wght 800, wdth 110, opsz 40, GRAD 0 (wide bold screen titles)
+    val headlineMedium: FontFamily,   // wght 750, wdth 106, opsz 28, GRAD 0 (bold bar/section headers)
+    val headlineSmall: FontFamily,    // wght 750, wdth 104, opsz 22, GRAD 0 (sheet/card headings)
+    val titleLarge: FontFamily,       // wght 700, wdth 100, opsz 20, GRAD 0
+    val titleMedium: FontFamily,      // wght 650, wdth 100, opsz 16, GRAD 0
+    val titleSmall: FontFamily,       // wght 600, wdth 100, opsz 14, GRAD 0
+    val eyebrowLabel: FontFamily,     // wght 600, wdth 106, opsz 12, GRAD 0 (tracked eyebrows & controls)
 )
 
-val ReceiptTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.Black,
-        fontSize = 46.sp,
-        lineHeight = 52.sp,
-        letterSpacing = (-1.4).sp,
-        fontFeatureSettings = "tnum",
-    ),
-    displayMedium = TextStyle(
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 36.sp,
-        lineHeight = 42.sp,
-        letterSpacing = (-1.0).sp,
-        fontFeatureSettings = "tnum",
-    ),
-    displaySmall = TextStyle(
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.6).sp,
-        fontFeatureSettings = "tnum",
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.8).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.4).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = DisplayFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        fontFeatureSettings = "tnum",
-    ),
-    titleMedium = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-    ),
-    titleSmall = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 23.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    bodySmall = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-    ),
+@OptIn(ExperimentalTextApi::class)
+private fun buildRobotoFlexFamily(
+    context: Context,
+    wght: Int,
+    wdth: Float,
+    opsz: Float,
+    grad: Int = 0,
+): FontFamily {
+    val clampedWght = wght.coerceIn(100, 1000)
+    val clampedWdth = wdth.coerceIn(25f, 151f)
+    val clampedOpsz = opsz.coerceIn(8f, 144f)
+    val clampedGrad = grad.coerceIn(-200, 150)
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val nativeTypeface = runCatching {
+            val axes = String.format(
+                Locale.US,
+                "'wght' %d, 'wdth' %.1f, 'opsz' %.1f, 'GRAD' %d",
+                clampedWght,
+                clampedWdth,
+                clampedOpsz,
+                clampedGrad,
+            )
+            val font = NativeFont.Builder(context.resources, R.font.roboto_flex)
+                .setWeight(clampedWght)
+                .setSlant(NativeFontStyle.FONT_SLANT_UPRIGHT)
+                .setFontVariationSettings(axes)
+                .build()
+            val family = NativeFontFamily.Builder(font).build()
+            Typeface.CustomFallbackBuilder(family)
+                .setStyle(NativeFontStyle(clampedWght, NativeFontStyle.FONT_SLANT_UPRIGHT))
+                .build()
+        }.getOrNull()
+        if (nativeTypeface != null) {
+            return FontFamily(nativeTypeface)
+        }
+    }
+
+    return FontFamily(
+        Font(
+            resId = R.font.roboto_flex,
+            weight = FontWeight(clampedWght),
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(clampedWght),
+                FontVariation.width(clampedWdth),
+                FontVariation.Setting("opsz", clampedOpsz),
+                FontVariation.grade(clampedGrad),
+            ),
+        ),
+    )
+}
+
+private object TypeCache {
+    @Volatile var voices: AqshTypeVoices? = null
+    @Volatile var typography: Typography? = null
+
+    fun get(context: Context): Pair<AqshTypeVoices, Typography> {
+        val v = voices
+        val t = typography
+        if (v != null && t != null) return v to t
+        return synchronized(this) {
+            val existingV = voices
+            val existingT = typography
+            if (existingV != null && existingT != null) {
+                existingV to existingT
+            } else {
+                val appCtx = context.applicationContext
+                val builtVoices = AqshTypeVoices(
+                    displayHero = buildRobotoFlexFamily(appCtx, wght = 900, wdth = 74f, opsz = 64f, grad = 40),
+                    displayMedium = buildRobotoFlexFamily(appCtx, wght = 850, wdth = 80f, opsz = 44f, grad = 20),
+                    displaySmall = buildRobotoFlexFamily(appCtx, wght = 800, wdth = 86f, opsz = 32f, grad = 10),
+                    currencySuffix = buildRobotoFlexFamily(appCtx, wght = 500, wdth = 95f, opsz = 20f, grad = 0),
+                    headlineLarge = buildRobotoFlexFamily(appCtx, wght = 800, wdth = 110f, opsz = 40f, grad = 0),
+                    headlineMedium = buildRobotoFlexFamily(appCtx, wght = 750, wdth = 106f, opsz = 28f, grad = 0),
+                    headlineSmall = buildRobotoFlexFamily(appCtx, wght = 750, wdth = 104f, opsz = 22f, grad = 0),
+                    titleLarge = buildRobotoFlexFamily(appCtx, wght = 700, wdth = 100f, opsz = 20f, grad = 0),
+                    titleMedium = buildRobotoFlexFamily(appCtx, wght = 650, wdth = 100f, opsz = 16f, grad = 0),
+                    titleSmall = buildRobotoFlexFamily(appCtx, wght = 600, wdth = 100f, opsz = 14f, grad = 0),
+                    eyebrowLabel = buildRobotoFlexFamily(appCtx, wght = 600, wdth = 106f, opsz = 12f, grad = 0),
+                )
+                val builtTypography = Typography(
+                    displayLarge = TextStyle(
+                        fontFamily = builtVoices.displayHero,
+                        fontWeight = FontWeight(900),
+                        fontSize = 52.sp,
+                        lineHeight = 56.sp,
+                        letterSpacing = (-1.5).sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    displayMedium = TextStyle(
+                        fontFamily = builtVoices.displayMedium,
+                        fontWeight = FontWeight(850),
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
+                        letterSpacing = (-1.0).sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    displaySmall = TextStyle(
+                        fontFamily = builtVoices.displaySmall,
+                        fontWeight = FontWeight(800),
+                        fontSize = 30.sp,
+                        lineHeight = 34.sp,
+                        letterSpacing = (-0.6).sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    headlineLarge = TextStyle(
+                        fontFamily = builtVoices.headlineLarge,
+                        fontWeight = FontWeight(800),
+                        fontSize = 34.sp,
+                        lineHeight = 38.sp,
+                        letterSpacing = (-0.6).sp,
+                    ),
+                    headlineMedium = TextStyle(
+                        fontFamily = builtVoices.headlineMedium,
+                        fontWeight = FontWeight(750),
+                        fontSize = 26.sp,
+                        lineHeight = 31.sp,
+                        letterSpacing = (-0.3).sp,
+                    ),
+                    headlineSmall = TextStyle(
+                        fontFamily = builtVoices.headlineSmall,
+                        fontWeight = FontWeight(750),
+                        fontSize = 22.sp,
+                        lineHeight = 27.sp,
+                        letterSpacing = (-0.1).sp,
+                    ),
+                    titleLarge = TextStyle(
+                        fontFamily = builtVoices.titleLarge,
+                        fontWeight = FontWeight(700),
+                        fontSize = 20.sp,
+                        lineHeight = 25.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    titleMedium = TextStyle(
+                        fontFamily = builtVoices.titleMedium,
+                        fontWeight = FontWeight(650),
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                    ),
+                    titleSmall = TextStyle(
+                        fontFamily = builtVoices.titleSmall,
+                        fontWeight = FontWeight(600),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    ),
+                    bodyLarge = TextStyle(
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                    ),
+                    bodyMedium = TextStyle(
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    ),
+                    bodySmall = TextStyle(
+                        fontFamily = ManropeFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    ),
+                    labelLarge = TextStyle(
+                        fontFamily = builtVoices.eyebrowLabel,
+                        fontWeight = FontWeight(600),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        letterSpacing = 0.25.sp,
+                    ),
+                    labelMedium = TextStyle(
+                        fontFamily = builtVoices.eyebrowLabel,
+                        fontWeight = FontWeight(600),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        letterSpacing = 0.55.sp,
+                    ),
+                    labelSmall = TextStyle(
+                        fontFamily = builtVoices.eyebrowLabel,
+                        fontWeight = FontWeight(600),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        letterSpacing = 0.75.sp,
+                    ),
+                )
+                voices = builtVoices
+                typography = builtTypography
+                builtVoices to builtTypography
+            }
+        }
+    }
+}
+
+private val FallbackVoices = AqshTypeVoices(
+    displayHero = ManropeFontFamily,
+    displayMedium = ManropeFontFamily,
+    displaySmall = ManropeFontFamily,
+    currencySuffix = ManropeFontFamily,
+    headlineLarge = ManropeFontFamily,
+    headlineMedium = ManropeFontFamily,
+    headlineSmall = ManropeFontFamily,
+    titleLarge = ManropeFontFamily,
+    titleMedium = ManropeFontFamily,
+    titleSmall = ManropeFontFamily,
+    eyebrowLabel = ManropeFontFamily,
 )
+
+val LocalAqshTypeVoices = staticCompositionLocalOf { FallbackVoices }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -274,6 +385,7 @@ fun ReceiptAITheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val (voices, typography) = remember(context) { TypeCache.get(context) }
     val colorScheme = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -282,11 +394,14 @@ fun ReceiptAITheme(
         else -> SeedLightColorScheme
     }
 
-    CompositionLocalProvider(LocalReceiptColors provides colorScheme.toExtraColors()) {
+    CompositionLocalProvider(
+        LocalReceiptColors provides colorScheme.toExtraColors(),
+        LocalAqshTypeVoices provides voices,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),
-            typography = ReceiptTypography,
+            typography = typography,
             content = content,
         )
     }
@@ -295,4 +410,7 @@ fun ReceiptAITheme(
 object ReceiptTheme {
     val extraColors: ReceiptExtraColors
         @Composable get() = LocalReceiptColors.current
+
+    val voices: AqshTypeVoices
+        @Composable get() = LocalAqshTypeVoices.current
 }

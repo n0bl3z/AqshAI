@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -55,7 +56,6 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -65,7 +65,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -99,7 +98,6 @@ import app.receiptai.data.AccountType
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Repo
 import app.receiptai.data.Transfer
-import app.receiptai.ui.theme.DisplayFontFamily
 import app.receiptai.ui.theme.ReceiptTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -324,17 +322,19 @@ fun AccountsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(22.dp)) {
-                        Text(
+                        EyebrowText(
                             text = stringResource(R.string.label_total_balance),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = Formatters.formatMoney(totalBalance, state.currency),
+                        Spacer(Modifier.height(6.dp))
+                        MoneyText(
+                            cents = totalBalance,
+                            currency = state.currency,
                             style = MaterialTheme.typography.displayLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            minFontSize = 26.sp,
+                            currencyScale = 0.42f,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(18.dp))
                         Row(
@@ -412,8 +412,9 @@ fun AccountsScreen(
                     )
                 }
                 item(key = "transfers_card") {
-                    OutlinedCard(
+                    Card(
                         shape = RoundedCornerShape(28.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column {
@@ -599,20 +600,23 @@ fun CardfolioAccountCard(
                 .fillMaxWidth()
                 .padding(20.dp),
         ) {
-            // Expressive giant Cardfolio background watermark wordmark
-            Text(
-                text = watermark,
-                fontFamily = DisplayFontFamily,
-                fontWeight = FontWeight.Black,
-                fontSize = 54.sp,
-                letterSpacing = (-2).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-                color = fg.copy(alpha = 0.12f),
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(y = (-4).dp),
-            )
+            // Single-line faded watermark clipped cleanly at bottom-end so it never wraps or collides
+            if (watermark.isNotBlank()) {
+                Text(
+                    text = watermark,
+                    fontFamily = ReceiptTheme.voices.headlineLarge,
+                    fontWeight = FontWeight(800),
+                    fontSize = 44.sp,
+                    letterSpacing = (-1.5).sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    color = fg.copy(alpha = 0.09f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 8.dp, y = 6.dp),
+                )
+            }
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -628,9 +632,7 @@ fun CardfolioAccountCard(
                     ) {
                         Text(
                             text = Formatters.merchantInitial(acc.bank.ifBlank { acc.name }),
-                            fontFamily = DisplayFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
+                            style = MaterialTheme.typography.titleLarge,
                             color = fg,
                         )
                     }
@@ -690,12 +692,14 @@ fun CardfolioAccountCard(
 
                 Spacer(Modifier.height(22.dp))
 
-                Text(
-                    text = Formatters.formatMoney(accountBalance.balanceCents, acc.currency),
+                MoneyText(
+                    cents = accountBalance.balanceCents,
+                    currency = acc.currency,
                     style = MaterialTheme.typography.displayMedium,
                     color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    minFontSize = 22.sp,
+                    currencyScale = 0.44f,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -776,7 +780,7 @@ fun AccountEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberExpandedBottomSheetState(),
     ) {
         Column(
             modifier = Modifier
@@ -1007,7 +1011,7 @@ private fun TransferBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberExpandedBottomSheetState(),
     ) {
         Column(
             modifier = Modifier

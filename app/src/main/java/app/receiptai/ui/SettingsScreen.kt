@@ -35,8 +35,9 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
@@ -429,8 +430,9 @@ fun SettingsScreen(
 
             item(key = "api_config") {
                 AnimatedVisibility(visible = state.apiSelected) {
-                    ElevatedCard(
+                    Card(
                         shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp),
@@ -498,8 +500,9 @@ fun SettingsScreen(
             }
 
             item(key = "general_card") {
-                ElevatedCard(
+                Card(
                     shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -521,8 +524,9 @@ fun SettingsScreen(
             }
 
             item(key = "notifications_card") {
-                ElevatedCard(
+                Card(
                     shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -626,8 +630,9 @@ fun SettingsScreen(
             }
 
             item(key = "data_card") {
-                ElevatedCard(
+                Card(
                     shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)) {

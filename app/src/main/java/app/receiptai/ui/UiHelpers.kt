@@ -338,14 +338,31 @@ object Formatters {
         return if (v.isEmpty()) Prefs.DEF_CURRENCY else v
     }
 
-    fun formatMoney(cents: Long, currency: String): String {
+    fun currencySymbol(currency: String): String = when (currency.trim().uppercase(Locale.ROOT)) {
+        "KZT" -> "₸"
+        "RUB" -> "₽"
+        "USD" -> "$"
+        "EUR" -> "€"
+        "UAH" -> "₴"
+        "GBP" -> "£"
+        "TRY" -> "₺"
+        else -> currency.trim().uppercase(Locale.ROOT)
+    }
+
+    /** Returns (formattedNumber, displayCurrencySymbol) for rich multi-weight MoneyText rendering. */
+    fun splitMoneyParts(cents: Long, currency: String, showPlus: Boolean = false): Pair<String, String> {
         val symbols = DecimalFormatSymbols(RU_LOCALE).apply {
             groupingSeparator = ' '
             decimalSeparator = ','
         }
         val pattern = if (abs(cents) % 100L == 0L) "#,##0" else "#,##0.00"
-        val num = DecimalFormat(pattern, symbols).format(cents / 100.0)
-        val cur = currency.trim()
+        val rawNum = DecimalFormat(pattern, symbols).format(cents / 100.0)
+        val num = if (showPlus && cents > 0L) "+$rawNum" else rawNum
+        return num to currencySymbol(currency)
+    }
+
+    fun formatMoney(cents: Long, currency: String): String {
+        val (num, cur) = splitMoneyParts(cents, currency)
         return if (cur.isEmpty()) num else "$num $cur"
     }
 

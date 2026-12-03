@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,14 +20,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -38,27 +37,26 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumTopAppBar
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.toShape
@@ -94,7 +92,6 @@ import app.receiptai.data.Goal
 import app.receiptai.data.Receipt
 import app.receiptai.data.Recurring
 import app.receiptai.data.Repo
-import app.receiptai.ui.theme.DisplayFontFamily
 import app.receiptai.ui.theme.ReceiptTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -296,7 +293,7 @@ fun HomeScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = 128.dp + navBarBottom,
+                bottom = 140.dp + navBarBottom,
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -418,8 +415,11 @@ fun HomeScreen(
                 }
 
                 item(key = "receipts_list_card") {
-                    OutlinedCard(
-                        shape = RoundedCornerShape(24.dp),
+                    Card(
+                        shape = RoundedCornerShape(28.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column {
@@ -452,29 +452,30 @@ fun MonthStepperActions(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.padding(end = 8.dp),
+        modifier = Modifier.padding(end = 4.dp),
     ) {
         TonalRoundIconButton(
             onClick = onPrev,
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
             contentDescription = stringResource(R.string.prev_month),
-            modifier = Modifier.size(38.dp),
         )
         Surface(
             onClick = onPickMonth,
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            modifier = Modifier.widthIn(max = 152.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             ) {
                 Text(
                     text = Formatters.monthTitle(month),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
                 )
                 Icon(
                     imageVector = Icons.Rounded.ArrowDropDown,
@@ -487,7 +488,6 @@ fun MonthStepperActions(
             onClick = onNext,
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = stringResource(R.string.next_month),
-            modifier = Modifier.size(38.dp),
         )
     }
 }
@@ -503,7 +503,7 @@ private fun BalanceHeroCard(
 ) {
     val extras = ReceiptTheme.extraColors
 
-    // Payground-inspired vivid tonal hero card with giant Display numeral
+    // Payground-inspired vivid tonal hero card with heavy condensed Roboto Flex Display numeral
     ElevatedCard(
         shape = RoundedCornerShape(34.dp),
         colors = CardDefaults.elevatedCardColors(
@@ -518,16 +518,16 @@ private fun BalanceHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
+                EyebrowText(
                     text = stringResource(R.string.label_total_balance),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                     modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(8.dp))
                 Surface(
                     onClick = onOpenAccounts,
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                    color = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     Row(
@@ -537,6 +537,7 @@ private fun BalanceHeroCard(
                         Text(
                             text = "${stringResource(R.string.section_accounts)} · ${accountsCount.coerceAtLeast(1)}",
                             style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -546,18 +547,20 @@ private fun BalanceHeroCard(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             AnimatedContent(
-                targetState = Formatters.formatMoney(totalBalanceCents, currency),
+                targetState = totalBalanceCents to currency,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "balance_change",
-            ) { text ->
-                Text(
-                    text = text,
+            ) { (balance, cur) ->
+                MoneyText(
+                    cents = balance,
+                    currency = cur,
                     style = MaterialTheme.typography.displayLarge,
-                    color = if (totalBalanceCents < 0L) extras.expense else MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = if (balance < 0L) extras.expense else MaterialTheme.colorScheme.onPrimaryContainer,
+                    minFontSize = 26.sp,
+                    currencyScale = 0.42f,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Spacer(Modifier.height(18.dp))
@@ -566,15 +569,17 @@ private fun BalanceHeroCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 MetricTile(
-                    label = "${stringResource(R.string.label_income)} · ${stringResource(R.string.label_month_summary).lowercase()}",
-                    amount = Formatters.formatMoney(incomeCents, currency),
+                    label = stringResource(R.string.label_income),
+                    amountCents = incomeCents,
+                    currency = currency,
                     dotColor = extras.income,
                     amountColor = extras.income,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    label = "${stringResource(R.string.label_spent)} · ${stringResource(R.string.label_month_summary).lowercase()}",
-                    amount = Formatters.formatMoney(spentCents, currency),
+                    label = stringResource(R.string.label_spent),
+                    amountCents = spentCents,
+                    currency = currency,
                     dotColor = extras.expense,
                     amountColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
@@ -621,84 +626,66 @@ private fun HomeAccountsCarousel(
             val bg = Color(acc.color)
             val fg = onVividColor(bg)
             val badgeShape = expressiveAccountBadgeShape(acc.id, acc.isDefault)
-            val watermark = (acc.bank.ifBlank { acc.name }).uppercase()
 
             Surface(
                 onClick = onOpenAccounts,
                 shape = RoundedCornerShape(28.dp),
                 color = bg,
                 contentColor = fg,
-                shadowElevation = 3.dp,
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxSize()
                     .maskClip(RoundedCornerShape(28.dp)),
             ) {
-                Box(
+                Column(
+                    verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(16.dp),
                 ) {
-                    Text(
-                        text = watermark,
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 38.sp,
-                        letterSpacing = (-1.5).sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                        color = fg.copy(alpha = 0.13f),
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .offset(x = 8.dp),
-                    )
-                    Column(
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxSize(),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(badgeShape)
+                                .background(fg.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(badgeShape)
-                                    .background(fg.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = Formatters.merchantInitial(acc.bank.ifBlank { acc.name }),
-                                    fontFamily = DisplayFontFamily,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp,
-                                    color = fg,
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = acc.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = fg,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = formatAccountSubtitle(acc.bank, acc.cardLast4, accountTypeLabel(acc.type)),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = fg.copy(alpha = 0.82f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                text = Formatters.merchantInitial(acc.bank.ifBlank { acc.name }),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = fg,
+                            )
                         }
-                        Text(
-                            text = Formatters.formatMoney(ab.balanceCents, acc.currency),
-                            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                            color = fg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = acc.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = fg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = formatAccountSubtitle(acc.bank, acc.cardLast4, accountTypeLabel(acc.type)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = fg.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+                    MoneyText(
+                        cents = ab.balanceCents,
+                        currency = acc.currency,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = fg,
+                        minFontSize = 18.sp,
+                        currencyScale = 0.46f,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -708,14 +695,15 @@ private fun HomeAccountsCarousel(
 @Composable
 private fun MetricTile(
     label: String,
-    amount: String,
+    amountCents: Long,
+    currency: String,
     dotColor: Color,
     amountColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        color = MaterialTheme.colorScheme.surface,
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -727,19 +715,20 @@ private fun MetricTile(
                         .background(dotColor),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(
+                EyebrowText(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = amount,
+            MoneyText(
+                cents = amountCents,
+                currency = currency,
                 style = MaterialTheme.typography.titleLarge,
                 color = amountColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                minFontSize = 13.sp,
+                currencyScale = 0.56f,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -953,63 +942,60 @@ private fun ForecastCard(
     } else null
     val extras = ReceiptTheme.extraColors
 
-    OutlinedCard(
-        shape = RoundedCornerShape(24.dp),
+    Card(
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.section_forecast),
-                style = MaterialTheme.typography.titleMedium,
-            )
+            EyebrowText(text = stringResource(R.string.section_forecast))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = stringResource(R.string.label_spent_so_far),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = Formatters.formatMoney(spentCents, currency),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.label_spent_so_far),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    MoneyText(
+                        cents = spentCents,
+                        currency = currency,
+                        style = MaterialTheme.typography.titleLarge,
+                        minFontSize = 13.sp,
+                        currencyScale = 0.56f,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = stringResource(R.string.label_avg_per_day),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = Formatters.formatMoney(avgPerDayCents, currency),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                VerticalDivider(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .padding(horizontal = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.label_avg_per_day),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    MoneyText(
+                        cents = avgPerDayCents,
+                        currency = currency,
+                        style = MaterialTheme.typography.titleLarge,
+                        minFontSize = 13.sp,
+                        currencyScale = 0.56f,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
@@ -1020,15 +1006,19 @@ private fun ForecastCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = Formatters.formatMoney(forecastCents, currency),
-                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                Spacer(Modifier.width(8.dp))
+                MoneyText(
+                    cents = forecastCents,
+                    currency = currency,
+                    style = MaterialTheme.typography.titleMedium,
                     color = if (incomeCents > 0L && forecastCents > incomeCents) extras.expense else MaterialTheme.colorScheme.onSurface,
+                    minFontSize = 13.sp,
+                    currencyScale = 0.6f,
                 )
             }
             if (safePerDayCents != null) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = if (safePerDayCents == 0L) MaterialTheme.colorScheme.errorContainer else extras.incomeContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -1039,7 +1029,11 @@ private fun ForecastCard(
                         ),
                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         color = if (safePerDayCents == 0L) MaterialTheme.colorScheme.onErrorContainer else extras.onIncomeContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }
             }
@@ -1054,9 +1048,10 @@ private fun BudgetsHomeCard(
     onClick: () -> Unit,
 ) {
     val extras = ReceiptTheme.extraColors
-    OutlinedCard(
+    Card(
         onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1130,9 +1125,10 @@ private fun UpcomingRecurringCard(
     onClick: () -> Unit,
 ) {
     val extras = ReceiptTheme.extraColors
-    OutlinedCard(
+    Card(
         onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1205,9 +1201,10 @@ private fun GoalsHomeCard(
     currency: String,
     onClick: () -> Unit,
 ) {
-    OutlinedCard(
+    Card(
         onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

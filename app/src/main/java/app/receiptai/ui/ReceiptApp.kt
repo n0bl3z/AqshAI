@@ -3,22 +3,19 @@ package app.receiptai.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,6 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -69,9 +67,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -117,6 +112,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -233,6 +229,21 @@ fun ReceiptApp(appViewModel: AppViewModel) {
             NavHost(
                 navController = navController,
                 startDestination = Routes.HOME,
+                enterTransition = {
+                    fadeIn(animationSpec = tween(durationMillis = 200)) +
+                        slideInHorizontally(animationSpec = tween(durationMillis = 220)) { it / 18 }
+                },
+                exitTransition = {
+                    fadeOut(animationSpec = tween(durationMillis = 150))
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = tween(durationMillis = 180)) +
+                        scaleIn(initialScale = 0.97f, animationSpec = tween(durationMillis = 180))
+                },
+                popExitTransition = {
+                    fadeOut(animationSpec = tween(durationMillis = 160)) +
+                        scaleOut(targetScale = 0.96f, animationSpec = tween(durationMillis = 160))
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -344,7 +355,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
             }
         }
 
-        // Floating pill bottom navigation bar (detached 16dp from edges, inspired by your-mix.png)
+        // Floating pill bottom navigation bar (detached from edges, inspired by your-mix.png)
         if (showBottomBar) {
             FloatingPillNavBar(
                 currentRoute = currentRoute,
@@ -352,7 +363,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
             )
         }
 
@@ -556,15 +567,15 @@ private fun FloatingPillNavBar(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 3.dp,
-        shadowElevation = 10.dp,
+        shadowElevation = 8.dp,
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp),
+            .height(70.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FloatingPillNavItem(
@@ -581,7 +592,7 @@ private fun FloatingPillNavBar(
                 onClick = { onSelectRoute(Routes.ANALYTICS) },
                 modifier = Modifier.weight(1f),
             )
-            Spacer(modifier = Modifier.width(76.dp))
+            Spacer(modifier = Modifier.width(68.dp))
             FloatingPillNavItem(
                 label = stringResource(R.string.nav_chat),
                 selected = currentRoute == Routes.CHAT,
@@ -625,9 +636,10 @@ private fun FloatingPillNavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .height(56.dp)
+            .height(58.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp)
             .semantics {
                 role = Role.Tab
                 this.selected = selected
@@ -638,7 +650,7 @@ private fun FloatingPillNavItem(
             modifier = Modifier
                 .clip(CircleShape)
                 .background(indicatorColor)
-                .padding(horizontal = 16.dp, vertical = 5.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (iconVector != null) {
@@ -660,10 +672,12 @@ private fun FloatingPillNavItem(
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
         )
     }
 }
@@ -674,24 +688,19 @@ private fun MorphingCenterFab(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val animationsEnabled = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        }.getOrDefault(true)
-    }
+    val animationsEnabled = rememberAnimationsEnabled()
 
     val morph = remember {
         Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle)
     }
     val morphProgress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else tween(0),
         label = "fab_morph",
     )
     val iconRotation by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else tween(0),
         label = "fab_icon_rot",
     )
     // Contrasting vibrant tertiary role (like the coral/salmon primary CTAs in the references)
@@ -706,28 +715,12 @@ private fun MorphingCenterFab(
         label = "fab_content_color",
     )
 
-    val idleRotation = if (animationsEnabled) {
-        val infinite = rememberInfiniteTransition(label = "fab_idle_spin")
-        val angle by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 28000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "fab_idle_angle",
-        )
-        angle
-    } else {
-        0f
-    }
-
     val addEntryDesc = stringResource(R.string.add_entry)
     val stateDesc = stringResource(if (expanded) R.string.fab_menu_expanded else R.string.fab_menu_collapsed)
     val morphShape = remember(morph, morphProgress) { MorphPolygonShape(morph, morphProgress) }
 
     Box(
-        modifier = Modifier.size(68.dp),
+        modifier = Modifier.size(66.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -735,10 +728,9 @@ private fun MorphingCenterFab(
             shape = morphShape,
             color = containerColor,
             contentColor = contentColor,
-            shadowElevation = 10.dp,
+            shadowElevation = 8.dp,
             modifier = Modifier
-                .size(66.dp)
-                .graphicsLayer { rotationZ = idleRotation }
+                .size(64.dp)
                 .semantics {
                     role = Role.Button
                     contentDescription = addEntryDesc
@@ -751,7 +743,7 @@ private fun MorphingCenterFab(
                     contentDescription = null,
                     modifier = Modifier
                         .size(28.dp)
-                        .graphicsLayer { rotationZ = -idleRotation + iconRotation },
+                        .graphicsLayer { rotationZ = iconRotation },
                 )
             }
         }
@@ -796,7 +788,7 @@ fun AddExpenseBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberExpandedBottomSheetState(),
     ) {
         Column(
             modifier = Modifier
@@ -966,7 +958,7 @@ fun AddIncomeBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberExpandedBottomSheetState(),
     ) {
         Column(
             modifier = Modifier

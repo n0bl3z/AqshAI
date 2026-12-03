@@ -325,7 +325,7 @@ fun ChatScreen(
             Column(
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(bottom = if (floatingBarVisible) 92.dp else 4.dp),
+                    .padding(bottom = if (floatingBarVisible) 104.dp else 4.dp),
             ) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(

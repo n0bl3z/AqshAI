@@ -266,7 +266,21 @@
     <!-- Analytics screen -->
     <string name="section_spending_by_category">Расходы по категориям</string>
     <string name="section_daily_spending">Расходы по дням</string>
-    <string name="section_incomes">Доходы за месяц</string>
+    <string name="section_monthly_spending">Расходы по месяцам</string>
+    <string name="section_incomes">Доходы за период</string>
+    <string name="section_top_merchants">Топ мест</string>
+    <string name="section_analytics_insights">Наблюдения</string>
+    <string name="label_period_spent">Расходы за период</string>
+    <string name="label_income_vs_expense">Доходы и расходы</string>
+    <string name="label_peak_day">Пик: %1$s · %2$s</string>
+    <string name="label_tap_category_hint">Нажмите категорию, чтобы выделить</string>
+    <string name="action_retry">Повторить</string>
+    <string name="error_load_analytics">Не удалось загрузить аналитику</string>
+    <string name="insight_more_than_prev">На %1$d%% больше, чем в прошлом периоде</string>
+    <string name="insight_less_than_prev">На %1$d%% меньше, чем в прошлом периоде</string>
+    <string name="insight_same_as_prev">Траты на уровне прошлого периода</string>
+    <string name="insight_peak_weekday">Больше всего трат — %1$s (%2$s)</string>
+    <string name="insight_top_category">Главная категория — «%1$s» (%2$d%%)</string>
     <string name="donut_center_spent">Расходы</string>
     <string name="empty_stats_spending">Нет расходов за этот месяц</string>
     <string name="empty_stats_incomes">Нет доходов за этот месяц</string>
