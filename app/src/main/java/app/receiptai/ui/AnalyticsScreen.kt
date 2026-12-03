@@ -78,6 +78,7 @@ import app.receiptai.data.AppDatabase
 import app.receiptai.data.Category
 import app.receiptai.data.CategorySum
 import app.receiptai.data.Income
+import app.receiptai.data.IncomeSum
 import app.receiptai.ui.theme.ReceiptTheme
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
@@ -128,6 +129,7 @@ data class AnalyticsUiState(
     val totalSpent: Long = 0L,
     val dailySpending: List<Pair<Int, Double>> = emptyList(),
     val incomes: List<Income> = emptyList(),
+    val incomeByCategory: List<IncomeSum> = emptyList(),
     val totalIncome: Long = 0L,
     val planningBudget: Boolean = false,
     val planPreview: BudgetPlanPreview? = null,
@@ -160,6 +162,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                 val byCat = dao.spentByCategory(from, to)
                 val totalSpent = dao.spentSum(from, to)
                 val incomes = dao.incomes(from, to)
+                val incomeByCat = dao.incomeByCategory(from, to)
                 val totalIncome = dao.incomeSum(from, to)
                 val receipts = dao.receipts(from, to)
 
@@ -194,6 +197,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                     totalSpent = totalSpent,
                     dailySpending = seriesPoints,
                     incomes = incomes,
+                    incomeByCategory = incomeByCat,
                     totalIncome = totalIncome,
                 )
             }
@@ -381,6 +385,17 @@ fun AnalyticsScreen(
                         }
                     },
                 )
+            }
+
+            // Incomes by category section
+            if (state.incomeByCategory.isNotEmpty()) {
+                item(key = "incomes_by_category") {
+                    IncomesByCategoryCard(
+                        rows = state.incomeByCategory,
+                        totalIncome = state.totalIncome,
+                        currency = state.currency,
+                    )
+                }
             }
 
             // Incomes Section
@@ -858,7 +873,26 @@ private fun IncomesSectionCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         },
-                        supportingContent = { Text(Formatters.formatDate(inc.dateMillis)) },
+                        supportingContent = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(Formatters.formatDate(inc.dateMillis))
+                                if (inc.category.isNotBlank()) {
+                                    Surface(shape = CircleShape, color = extras.incomeContainer) {
+                                        Text(
+                                            text = inc.category,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = extras.onIncomeContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -881,6 +915,86 @@ private fun IncomesSectionCard(
                             color = MaterialTheme.colorScheme.outlineVariant,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun IncomesByCategoryCard(
+    rows: List<IncomeSum>,
+    totalIncome: Long,
+    currency: String,
+) {
+    val extras = ReceiptTheme.extraColors
+    val denom = if (totalIncome > 0L) totalIncome else rows.sumOf { it.sumCents }.coerceAtLeast(1L)
+
+    ElevatedCard(
+        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.section_incomes_by_category),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            for (row in rows) {
+                val label = row.category.trim().ifEmpty { stringResource(R.string.label_income_uncategorized) }
+                val sharePct = ((row.sumCents * 100.0) / denom).roundToInt().coerceIn(0, 100)
+                val progress = (row.sumCents.toFloat() / denom.toFloat()).coerceIn(0f, 1f)
+                val dotColor = Color(Formatters.pickColorForName(label))
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(MaterialShapes.Clover4Leaf.toShape())
+                                .background(dotColor),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Surface(shape = CircleShape, color = extras.incomeContainer) {
+                            Text(
+                                text = "$sharePct%",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = extras.onIncomeContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "+" + Formatters.formatMoney(row.sumCents, currency),
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            color = extras.income,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = extras.income,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                    )
                 }
             }
         }

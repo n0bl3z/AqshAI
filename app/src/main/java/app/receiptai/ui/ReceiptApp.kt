@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +63,7 @@ import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -128,6 +130,8 @@ object Routes {
     const val RECEIPTS = "receipts"
     const val RECEIPT = "receipt/{receiptId}"
     const val CATEGORIES = "categories"
+    const val RECURRING = "recurring"
+    const val GOALS = "goals"
     const val SETTINGS = "settings"
 
     fun receipt(receiptId: Long): String = "receipt/$receiptId"
@@ -266,6 +270,9 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                         onScanFirst = { launchScanner() },
                         onOpenReceipt = { id -> navController.navigate(Routes.receipt(id)) },
                         onOpenAllReceipts = { navController.navigate(Routes.RECEIPTS) },
+                        onOpenCategories = { navController.navigate(Routes.CATEGORIES) },
+                        onOpenRecurring = { navController.navigate(Routes.RECURRING) },
+                        onOpenGoals = { navController.navigate(Routes.GOALS) },
                     )
                 }
                 composable(Routes.ANALYTICS) {
@@ -287,6 +294,8 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                     ProfileScreen(
                         dataVersion = appState.dataVersion,
                         onOpenAllReceipts = { navController.navigate(Routes.RECEIPTS) },
+                        onOpenRecurring = { navController.navigate(Routes.RECURRING) },
+                        onOpenGoals = { navController.navigate(Routes.GOALS) },
                         onOpenCategories = { navController.navigate(Routes.CATEGORIES) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onCurrencyChanged = { appViewModel.bumpDataVersion() },
@@ -297,6 +306,20 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                         dataVersion = appState.dataVersion,
                         onOpenReceipt = { id -> navController.navigate(Routes.receipt(id)) },
                         onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(Routes.RECURRING) {
+                    RecurringScreen(
+                        dataVersion = appState.dataVersion,
+                        onBack = { navController.popBackStack() },
+                        onDataChanged = { appViewModel.bumpDataVersion() },
+                    )
+                }
+                composable(Routes.GOALS) {
+                    GoalsScreen(
+                        dataVersion = appState.dataVersion,
+                        onBack = { navController.popBackStack() },
+                        onDataChanged = { appViewModel.bumpDataVersion() },
                     )
                 }
                 composable(
@@ -327,6 +350,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                             appViewModel.bumpDataVersion()
                             navController.popBackStack()
                         },
+                        onDataChanged = { appViewModel.bumpDataVersion() },
                     )
                 }
             }
@@ -444,6 +468,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
         AddExpenseBottomSheet(
             initialDateMillis = Formatters.defaultDateInMonth(appState.selectedMonth),
             categories = appState.expenseCategories,
+            saving = appState.savingQuickExpense,
             onDismiss = { appViewModel.dismissAddExpenseSheet() },
             onSave = { dateMillis, cents, description, category ->
                 appViewModel.saveQuickExpense(dateMillis, cents, description, category)
@@ -454,8 +479,12 @@ fun ReceiptApp(appViewModel: AppViewModel) {
     if (appState.showAddIncome) {
         AddIncomeBottomSheet(
             initialDateMillis = Formatters.defaultDateInMonth(appState.selectedMonth),
+            categories = appState.incomeCategories,
+            saving = appState.savingQuickIncome,
             onDismiss = { appViewModel.dismissAddIncomeDialog() },
-            onSave = { dateMillis, cents, note -> appViewModel.saveIncome(dateMillis, cents, note) },
+            onSave = { dateMillis, cents, note, category ->
+                appViewModel.saveIncome(dateMillis, cents, note, category)
+            },
         )
     }
 
@@ -624,6 +653,7 @@ private class MorphPolygonShape(
 fun AddExpenseBottomSheet(
     initialDateMillis: Long,
     categories: List<String>,
+    saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (dateMillis: Long, amountCents: Long, description: String, category: String) -> Unit,
 ) {
@@ -661,6 +691,7 @@ fun AddExpenseBottomSheet(
                     { Text(stringResource(R.string.error_amount_positive)) }
                 } else null,
                 singleLine = true,
+                enabled = !saving,
                 textStyle = MaterialTheme.typography.titleLarge,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(16.dp),
@@ -672,6 +703,7 @@ fun AddExpenseBottomSheet(
                 onValueChange = { descriptionText = it },
                 label = { Text(stringResource(R.string.hint_expense_what)) },
                 singleLine = true,
+                enabled = !saving,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -690,12 +722,14 @@ fun AddExpenseBottomSheet(
                 FilterChip(
                     selected = selectedCategory.isEmpty(),
                     onClick = { selectedCategory = "" },
+                    enabled = !saving,
                     label = { Text(stringResource(R.string.label_category_auto)) },
                 )
                 for (cat in categories) {
                     FilterChip(
                         selected = selectedCategory.equals(cat, ignoreCase = true),
                         onClick = { selectedCategory = cat },
+                        enabled = !saving,
                         label = { Text(cat) },
                     )
                 }
@@ -703,6 +737,7 @@ fun AddExpenseBottomSheet(
 
             OutlinedButton(
                 onClick = { showDatePicker = true },
+                enabled = !saving,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -720,11 +755,22 @@ fun AddExpenseBottomSheet(
                         onSave(selectedDateMillis, cents, descriptionText, selectedCategory)
                     }
                 },
+                enabled = !saving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
             ) {
-                Text(stringResource(R.string.action_save))
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.categorizing_short))
+                } else {
+                    Text(stringResource(R.string.action_save))
+                }
             }
         }
     }
@@ -754,15 +800,18 @@ fun AddExpenseBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddIncomeBottomSheet(
     initialDateMillis: Long,
+    categories: List<String>,
+    saving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (Long, Long, String) -> Unit,
+    onSave: (dateMillis: Long, amountCents: Long, note: String, category: String) -> Unit,
 ) {
     var amountText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("") } // "" = Авто
     var selectedDateMillis by remember { mutableLongStateOf(initialDateMillis) }
     var amountError by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -794,6 +843,7 @@ fun AddIncomeBottomSheet(
                     { Text(stringResource(R.string.error_amount_positive)) }
                 } else null,
                 singleLine = true,
+                enabled = !saving,
                 textStyle = MaterialTheme.typography.titleLarge,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(16.dp),
@@ -804,12 +854,41 @@ fun AddIncomeBottomSheet(
                 onValueChange = { noteText = it },
                 label = { Text(stringResource(R.string.hint_income_note)) },
                 singleLine = true,
+                enabled = !saving,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            Text(
+                text = stringResource(R.string.hint_item_category),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                FilterChip(
+                    selected = selectedCategory.isEmpty(),
+                    onClick = { selectedCategory = "" },
+                    enabled = !saving,
+                    label = { Text(stringResource(R.string.label_category_auto)) },
+                )
+                for (cat in categories) {
+                    FilterChip(
+                        selected = selectedCategory.equals(cat, ignoreCase = true),
+                        onClick = { selectedCategory = cat },
+                        enabled = !saving,
+                        label = { Text(cat) },
+                    )
+                }
+            }
+
             OutlinedButton(
                 onClick = { showDatePicker = true },
+                enabled = !saving,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -823,14 +902,25 @@ fun AddIncomeBottomSheet(
                     if (cents <= 0L) {
                         amountError = true
                     } else {
-                        onSave(selectedDateMillis, cents, noteText)
+                        onSave(selectedDateMillis, cents, noteText, selectedCategory)
                     }
                 },
+                enabled = !saving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
             ) {
-                Text(stringResource(R.string.action_save))
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.categorizing_short))
+                } else {
+                    Text(stringResource(R.string.action_save))
+                }
             }
         }
     }

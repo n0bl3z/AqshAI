@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +41,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
@@ -54,10 +58,12 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
@@ -73,7 +79,10 @@ import app.receiptai.R
 import app.receiptai.ai.Analyzers
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Category
+import app.receiptai.data.CategorySum
+import app.receiptai.data.Goal
 import app.receiptai.data.Receipt
+import app.receiptai.data.Recurring
 import app.receiptai.ui.theme.ReceiptTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +93,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import kotlin.math.roundToLong
 
 data class ReceiptRow(
     val receipt: Receipt,
@@ -97,7 +109,19 @@ data class HomeUiState(
     val incomeCents: Long = 0L,
     val spentCents: Long = 0L,
     val rows: List<ReceiptRow> = emptyList(),
+    val budgets: List<CategorySum> = emptyList(),
+    val upcomingRecurring: List<Recurring> = emptyList(),
+    val goals: List<Goal> = emptyList(),
     val insights: String = "",
+)
+
+private data class HomeLoaded(
+    val incomeCents: Long,
+    val spentCents: Long,
+    val rows: List<ReceiptRow>,
+    val budgets: List<CategorySum>,
+    val upcomingRecurring: List<Recurring>,
+    val goals: List<Goal>,
 )
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
@@ -114,12 +138,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val (income, spent, rows) = withContext(Dispatchers.IO) {
+            val loaded = withContext(Dispatchers.IO) {
                 val dao = AppDatabase.get(app).dao()
                 val inc = dao.incomeSum(from, to)
                 val sp = dao.spentSum(from, to)
                 val receipts = dao.receipts(from, to)
-                val catMap = dao.categories().associateBy { it.id }
+                val allCategories = dao.categories()
+                val catMap = allCategories.associateBy { it.id }
                 val mapped = receipts.map { r ->
                     val topCat = dao.items(r.id)
                         .groupBy { it.categoryId }
@@ -128,15 +153,47 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         ?.let { catMap[it] }
                     ReceiptRow(r, topCat)
                 }
-                Triple(inc, sp, mapped)
+                val spentByCat = dao.spentByCategory(from, to).associateBy { it.categoryId }
+                val budgets = allCategories
+                    .filter { it.limitCents > 0L }
+                    .map { c ->
+                        spentByCat[c.id] ?: CategorySum(
+                            categoryId = c.id,
+                            name = c.name,
+                            color = c.color,
+                            limitCents = c.limitCents,
+                            sumCents = 0L,
+                        )
+                    }
+                    .sortedByDescending { it.sumCents.toDouble() / it.limitCents.coerceAtLeast(1L).toDouble() }
+
+                val in7Days = LocalDate.now()
+                    .plusDays(8)
+                    .atStartOfDay(ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli()
+                val upcoming = dao.dueRecurring(in7Days)
+                val goals = dao.goals()
+
+                HomeLoaded(
+                    incomeCents = inc,
+                    spentCents = sp,
+                    rows = mapped,
+                    budgets = budgets,
+                    upcomingRecurring = upcoming,
+                    goals = goals,
+                )
             }
             _state.update {
                 it.copy(
                     month = month,
                     currency = currency,
-                    incomeCents = income,
-                    spentCents = spent,
-                    rows = rows,
+                    incomeCents = loaded.incomeCents,
+                    spentCents = loaded.spentCents,
+                    rows = loaded.rows,
+                    budgets = loaded.budgets,
+                    upcomingRecurring = loaded.upcomingRecurring,
+                    goals = loaded.goals,
                 )
             }
         }
@@ -166,6 +223,9 @@ fun HomeScreen(
     onScanFirst: () -> Unit,
     onOpenReceipt: (Long) -> Unit,
     onOpenAllReceipts: () -> Unit,
+    onOpenCategories: () -> Unit,
+    onOpenRecurring: () -> Unit,
+    onOpenGoals: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -205,6 +265,44 @@ fun HomeScreen(
                     incomeCents = state.incomeCents,
                     spentCents = state.spentCents,
                     currency = state.currency,
+                )
+            }
+
+            if (state.month == YearMonth.now() && (state.spentCents > 0L || state.incomeCents > 0L)) {
+                item(key = "forecast_card") {
+                    ForecastCard(
+                        month = state.month,
+                        spentCents = state.spentCents,
+                        incomeCents = state.incomeCents,
+                        currency = state.currency,
+                    )
+                }
+            }
+
+            if (state.budgets.isNotEmpty()) {
+                item(key = "budgets_card") {
+                    BudgetsHomeCard(
+                        budgets = state.budgets,
+                        currency = state.currency,
+                        onClick = onOpenCategories,
+                    )
+                }
+            }
+
+            if (state.upcomingRecurring.isNotEmpty()) {
+                item(key = "upcoming_card") {
+                    UpcomingRecurringCard(
+                        items = state.upcomingRecurring,
+                        onClick = onOpenRecurring,
+                    )
+                }
+            }
+
+            item(key = "goals_card") {
+                GoalsHomeCard(
+                    goals = state.goals,
+                    currency = state.currency,
+                    onClick = onOpenGoals,
                 )
             }
 
@@ -595,4 +693,356 @@ private fun ReceiptListRow(
             )
         },
     )
+}
+
+@Composable
+private fun ForecastCard(
+    month: YearMonth,
+    spentCents: Long,
+    incomeCents: Long,
+    currency: String,
+) {
+    val today = remember { LocalDate.now() }
+    val daysPassed = today.dayOfMonth.coerceAtLeast(1)
+    val daysInMonth = month.lengthOfMonth().coerceAtLeast(1)
+    val daysLeft = (daysInMonth - today.dayOfMonth + 1).coerceAtLeast(1)
+    val avgPerDayCents = spentCents / daysPassed
+    val forecastCents = (spentCents.toDouble() / daysPassed * daysInMonth).roundToLong()
+    val safePerDayCents = if (incomeCents > 0L) {
+        ((incomeCents - spentCents).coerceAtLeast(0L) / daysLeft)
+    } else null
+    val extras = ReceiptTheme.extraColors
+
+    OutlinedCard(
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.section_forecast),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = stringResource(R.string.label_spent_so_far),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = Formatters.formatMoney(spentCents, currency),
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = stringResource(R.string.label_avg_per_day),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = Formatters.formatMoney(avgPerDayCents, currency),
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.label_month_end_forecast),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = Formatters.formatMoney(forecastCents, currency),
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    color = if (incomeCents > 0L && forecastCents > incomeCents) extras.expense else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            if (safePerDayCents != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (safePerDayCents == 0L) MaterialTheme.colorScheme.errorContainer else extras.incomeContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.label_can_spend_per_day,
+                            Formatters.formatMoney(safePerDayCents, currency),
+                        ),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        color = if (safePerDayCents == 0L) MaterialTheme.colorScheme.onErrorContainer else extras.onIncomeContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetsHomeCard(
+    budgets: List<CategorySum>,
+    currency: String,
+    onClick: () -> Unit,
+) {
+    val extras = ReceiptTheme.extraColors
+    OutlinedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.section_budgets),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.title_categories),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            for (cat in budgets.take(4)) {
+                val over = cat.sumCents > cat.limitCents
+                val progress = (cat.sumCents.toFloat() / cat.limitCents.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(Color(cat.color)),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = cat.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${Formatters.formatMoney(cat.sumCents, currency)} / ${Formatters.formatMoney(cat.limitCents, currency)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = if (over) extras.expense else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = if (over) extras.expense else Color(cat.color),
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun UpcomingRecurringCard(
+    items: List<Recurring>,
+    onClick: () -> Unit,
+) {
+    val extras = ReceiptTheme.extraColors
+    OutlinedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(MaterialShapes.Cookie6Sided.toShape())
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.section_upcoming_payments),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.title_recurring),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            for (rec in items.take(4)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = rec.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = Formatters.formatShortDate(rec.nextDateMillis),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = (if (rec.isIncome) "+" else "") + Formatters.formatMoney(rec.amountCents, rec.currency),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (rec.isIncome) extras.income else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun GoalsHomeCard(
+    goals: List<Goal>,
+    currency: String,
+    onClick: () -> Unit,
+) {
+    OutlinedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(MaterialShapes.SoftBurst.toShape())
+                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.section_goals_home),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (goals.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.home_goals_empty_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.title_goals),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            for (goal in goals.take(3)) {
+                val progress = if (goal.targetCents > 0L) {
+                    (goal.savedCents.toFloat() / goal.targetCents.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = goal.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${Formatters.formatMoney(goal.savedCents, currency)} / ${Formatters.formatMoney(goal.targetCents, currency)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    LinearWavyProgressIndicator(
+                        progress = { progress },
+                        color = Color(goal.color),
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
 }

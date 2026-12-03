@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import app.receiptai.ui.theme.ReceiptAITheme
+import app.receiptai.work.Reminders
 
 class MainActivity : ComponentActivity() {
 
@@ -17,6 +18,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Reminders.schedule(applicationContext)
 
         if (savedInstanceState == null) {
             val sharing = intent?.action == Intent.ACTION_SEND
