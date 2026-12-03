@@ -177,6 +177,16 @@ interface ReceiptDao {
     @Delete suspend fun delete(g: Goal)
     @Query("SELECT * FROM goal ORDER BY id") suspend fun goals(): List<Goal>
 
+    // Backup restore runs inside withTransaction, where RoomDatabase.clearAllTables() is not allowed. Children first.
+    @Query("DELETE FROM item") suspend fun deleteAllItems()
+    @Query("DELETE FROM receipt") suspend fun deleteAllReceipts()
+    @Query("DELETE FROM category") suspend fun deleteAllCategories()
+    @Query("DELETE FROM income") suspend fun deleteAllIncomes()
+    @Query("DELETE FROM learned_token") suspend fun deleteAllLearnedTokens()
+    @Query("DELETE FROM chat") suspend fun deleteAllChat()
+    @Query("DELETE FROM recurring") suspend fun deleteAllRecurring()
+    @Query("DELETE FROM goal") suspend fun deleteAllGoals()
+
     @Insert suspend fun insert(i: Income): Long
     @Delete suspend fun delete(i: Income)
     @Query("SELECT * FROM income WHERE dateMillis >= :from AND dateMillis < :to ORDER BY dateMillis DESC")

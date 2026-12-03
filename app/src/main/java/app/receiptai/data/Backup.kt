@@ -59,7 +59,8 @@ object Backup {
         val receipts = backup.receipts.map { it.entity(existingAttachment(c, it.fileUri)) }
         db.withTransaction {
             val dao = db.dao()
-            db.clearAllTables()
+            dao.deleteAllItems(); dao.deleteAllReceipts(); dao.deleteAllCategories(); dao.deleteAllIncomes()
+            dao.deleteAllLearnedTokens(); dao.deleteAllChat(); dao.deleteAllRecurring(); dao.deleteAllGoals()
             backup.categories.forEach { check(dao.insert(it.entity()) != -1L) }
             receipts.forEach { dao.insert(it) }
             dao.insertItems(backup.items.map(BackupItem::entity))
