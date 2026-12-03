@@ -846,28 +846,29 @@ private fun AnalyticsHeroCard(
                 val incomeFrac = (totalIncome / sum).coerceIn(0f, 1f)
                 val spentFrac = (totalSpent / sum).coerceIn(0f, 1f)
 
+                // Same income/expense voice as the Home hero; dots match the bar segments below.
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = "${stringResource(R.string.label_income)}: ${Formatters.formatMoney(totalIncome, currency)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = cs.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    MetricTile(
+                        label = stringResource(R.string.label_income),
+                        amountCents = totalIncome,
+                        currency = currency,
+                        dotColor = cs.primary,
+                        amountColor = cs.onPrimaryContainer,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "${stringResource(R.string.label_spent)}: ${Formatters.formatMoney(totalSpent, currency)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = cs.onPrimaryContainer.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    MetricTile(
+                        label = stringResource(R.string.label_spent),
+                        amountCents = totalSpent,
+                        currency = currency,
+                        dotColor = extras.expense,
+                        amountColor = cs.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier

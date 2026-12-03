@@ -68,6 +68,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Card
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -1439,8 +1440,10 @@ private fun EditableItemCard(
 ) {
     var catExpanded by remember { mutableStateOf(false) }
 
-    OutlinedCard(
-        shape = RoundedCornerShape(20.dp),
+    // Filled, not outlined: the fields inside already draw outlines; a second stroke is noise.
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

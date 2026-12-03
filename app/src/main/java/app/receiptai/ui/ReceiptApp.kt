@@ -637,7 +637,8 @@ private fun FloatingPillNavItem(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .height(58.dp)
-            .clip(CircleShape)
+            // Not CircleShape: a 58dp pill clips the label corners at the bottom of narrow slots.
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 2.dp)
             .semantics {
@@ -677,7 +678,8 @@ private fun FloatingPillNavItem(
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
+            // sp min is font-scaled too; 7.sp still renders ~9sp at 1.3x so "Аналитика" fits a 360dp bar.
+            autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
         )
     }
 }

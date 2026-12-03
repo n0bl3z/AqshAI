@@ -85,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -246,7 +247,7 @@ class AccountsViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(
     dataVersion: Long,
@@ -333,13 +334,18 @@ fun AccountsScreen(
                             currency = state.currency,
                             style = MaterialTheme.typography.displayLarge,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            minFontSize = 26.sp,
-                            currencyScale = 0.42f,
+                            minFontSize = 28.sp,
+                            currencyScale = 0.36f,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(18.dp))
-                        Row(
+                        val conf = LocalConfiguration.current
+                        val roomyButtons = conf.screenWidthDp / conf.fontScale >= 320f
+                        // Side by side when there is room, stacked otherwise: same label size either way.
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            maxItemsInEachRow = if (roomyButtons) 2 else 1,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Button(
@@ -352,11 +358,15 @@ fun AccountsScreen(
                                     .weight(1f)
                                     .height(48.dp),
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
+                                if (roomyButtons) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
                                 Text(
                                     text = stringResource(R.string.action_add_account),
                                     maxLines = 1,
+                                    softWrap = false,
+                                    // Shrink rather than cut an action label at large font / 360dp.
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -372,15 +382,19 @@ fun AccountsScreen(
                                     .weight(1f)
                                     .height(48.dp),
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_transfer),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
+                                if (roomyButtons) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_transfer),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                }
                                 Text(
                                     text = stringResource(R.string.action_transfer),
                                     maxLines = 1,
+                                    softWrap = false,
+                                    // Shrink rather than cut an action label at large font / 360dp.
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -571,7 +585,7 @@ fun AccountsScreen(
  * Cardfolio-inspired vivid account card with bold oversized watermark typography,
  * scalloped MaterialShape emblem, card last4, and huge display balance.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun CardfolioAccountCard(
     accountBalance: AccountBalance,
@@ -620,9 +634,11 @@ fun CardfolioAccountCard(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        // The badge wraps under the name instead of truncating it.
+                        FlowRow(
+                            itemVerticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
                                 text = acc.name,
@@ -630,7 +646,6 @@ fun CardfolioAccountCard(
                                 color = fg,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
                             )
                             if (acc.isDefault) {
                                 Surface(

@@ -54,7 +54,7 @@
     <!-- Quick expense sheet -->
     <string name="sheet_expense_title">Быстрый расход</string>
     <string name="hint_expense_what">Что или где (кофе, такси…)</string>
-    <string name="label_category_auto">Авто</string>
+    <string name="label_category_auto">Подберёт ИИ</string>
     <string name="label_expense_default">Расход</string>
     <string name="toast_expense_saved">Расход сохранён</string>
     <string name="toast_saved_in_category">Сохранено в «%1$s»</string>
@@ -356,4 +356,7 @@
     <string name="toast_settings_saved">Настройки сохранены</string>
     <string name="cd_delta_more">На %1$d%% больше, чем в прошлом периоде</string>
     <string name="cd_delta_less">На %1$d%% меньше, чем в прошлом периоде</string>
+    <string name="action_all_receipts_count">Все чеки месяца · %1$d</string>
+    <string name="fab_new_goal">Новая цель</string>
+    <string name="fab_new_recurring">Новый платёж</string>
 </resources>

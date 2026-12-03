@@ -50,6 +50,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -78,6 +79,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -108,6 +113,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.math.roundToLong
+
+private const val HOME_RECENT_RECEIPTS = 8
 
 data class ReceiptRow(
     val receipt: Receipt,
@@ -270,11 +277,15 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AqshLogo(size = 36.dp)
+                        // A clipped "Aqsh…" looks broken: drop the word and keep the logo when it can't fit.
+                        var nameFits by remember { mutableStateOf(true) }
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineMedium,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            onTextLayout = { if (it.hasVisualOverflow) nameFits = false },
+                            modifier = Modifier.graphicsLayer { alpha = if (nameFits) 1f else 0f },
                         )
                     }
                 },
@@ -438,17 +449,30 @@ fun HomeScreen(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        // Home is a summary: the latest few receipts, the full month lives in "Все чеки".
+                        val recent = state.rows.take(HOME_RECENT_RECEIPTS)
                         Column {
-                            state.rows.forEachIndexed { index, row ->
+                            recent.forEachIndexed { index, row ->
                                 ReceiptListRow(
                                     row = row,
                                     onClick = { onOpenReceipt(row.receipt.id) },
                                 )
-                                if (index < state.rows.lastIndex) {
+                                if (index < recent.lastIndex) {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(start = 72.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant,
                                     )
+                                }
+                            }
+                            if (state.rows.size > recent.size) {
+                                FilledTonalButton(
+                                    onClick = onOpenAllReceipts,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp)
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.action_all_receipts_count, state.rows.size))
                                 }
                             }
                         }
@@ -466,15 +490,20 @@ fun MonthStepperActions(
     onNext: () -> Unit,
     onPickMonth: () -> Unit,
 ) {
+    // Arrows only when there is room; the month chip alone still opens the picker.
+    val conf = LocalConfiguration.current
+    val showArrows = conf.screenWidthDp >= 380 && conf.fontScale <= 1.15f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(end = 4.dp),
     ) {
-        TonalRoundIconButton(
-            onClick = onPrev,
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-            contentDescription = stringResource(R.string.prev_month),
-        )
+        if (showArrows) {
+            TonalRoundIconButton(
+                onClick = onPrev,
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = stringResource(R.string.prev_month),
+            )
+        }
         Surface(
             onClick = onPickMonth,
             shape = CircleShape,
@@ -500,11 +529,13 @@ fun MonthStepperActions(
                 )
             }
         }
-        TonalRoundIconButton(
-            onClick = onNext,
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = stringResource(R.string.next_month),
-        )
+        if (showArrows) {
+            TonalRoundIconButton(
+                onClick = onNext,
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = stringResource(R.string.next_month),
+            )
+        }
     }
 }
 
@@ -711,7 +742,7 @@ private fun HomeAccountsCarousel(
 }
 
 @Composable
-private fun MetricTile(
+internal fun MetricTile(
     label: String,
     amountCents: Long,
     currency: String,
