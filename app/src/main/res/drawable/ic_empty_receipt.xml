@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="112dp"
+    android:height="112dp"
+    android:viewportWidth="112"
+    android:viewportHeight="112">
+    <!-- Soft backdrop circle -->
+    <path
+        android:fillColor="@color/bg_surface_accent_soft"
+        android:pathData="M56,10A46,46 0 1,1 55.99,10Z" />
+    <!-- Receipt card shadow/body -->
+    <path
+        android:fillColor="@color/bg_surface"
+        android:strokeColor="@color/outline_strong"
+        android:strokeWidth="1.5"
+        android:pathData="M36,24h40c2.2,0 4,1.8 4,4v57l-6,-4 -6,4 -6,-4 -6,4 -6,-4 -6,4 -6,-4 -6,4V28c0,-2.2 1.8,-4 4,-4z" />
+    <!-- Receipt lines -->
+    <path
+        android:fillColor="@color/brand_primary"
+        android:pathData="M44,36h18c1.1,0 2,0.9 2,2s-0.9,2 -2,2H44c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2z" />
+    <path
+        android:fillColor="@color/outline_strong"
+        android:pathData="M44,47h24c1.1,0 2,0.9 2,2s-0.9,2 -2,2H44c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2z" />
+    <path
+        android:fillColor="@color/outline_strong"
+        android:pathData="M44,56h16c1.1,0 2,0.9 2,2s-0.9,2 -2,2H44c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2z" />
+    <path
+        android:fillColor="@color/outline_subtle"
+        android:pathData="M44,67h24c0.8,0 1.5,0.7 1.5,1.5S68.8,70 68,70H44c-0.8,0 -1.5,-0.7 -1.5,-1.5S43.2,67 44,67z" />
+    <!-- Floating emerald AI sparkle badge -->
+    <path
+        android:fillColor="@color/brand_primary"
+        android:pathData="M84,22A12,12 0 1,1 83.99,22Z" />
+    <path
+        android:fillColor="@color/on_brand"
+        android:pathData="M84,27l1.6,4.4L90,33l-4.4,1.6L84,39l-1.6,-4.4L78,33l4.4,-1.6L84,27z" />
+</vector>

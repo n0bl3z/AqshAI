@@ -1,7 +1,11 @@
 package app.receiptai.ui
 
+import android.animation.ValueAnimator
 import android.app.DatePickerDialog
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -15,7 +19,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
+import androidx.core.graphics.ColorUtils
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.lifecycleScope
 import app.receiptai.R
@@ -92,13 +96,6 @@ object ReceiptFiles {
         val path = uri?.let(Uri::parse)?.takeIf { it.scheme == "file" }?.path ?: return
         val file = File(path)
         if (file.canonicalPath.startsWith(c.filesDir.canonicalPath + File.separator)) file.delete()
-    }
-
-    fun createCameraPhoto(c: Context): Pair<File, Uri> {
-        val dir = File(c.filesDir, "photos").apply { mkdirs() }
-        val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(c, "${c.packageName}.files", file)
-        return file to uri
     }
 
     suspend fun copyToReceipts(c: Context, uri: Uri, mime: String?): Uri = withContext(Dispatchers.IO) {
@@ -269,6 +266,65 @@ object Formatters {
     fun formatDate(millis: Long): String {
         val ts = if (millis > 0L) millis else System.currentTimeMillis()
         return SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(ts))
+    }
+
+    fun formatShortDate(millis: Long): String {
+        val ts = if (millis > 0L) millis else System.currentTimeMillis()
+        return SimpleDateFormat("d MMM", Locale("ru")).format(Date(ts)).trimEnd('.')
+    }
+
+    fun formatTime(millis: Long): String {
+        val ts = if (millis > 0L) millis else System.currentTimeMillis()
+        return SimpleDateFormat("HH:mm", Locale("ru")).format(Date(ts))
+    }
+
+    fun merchantInitial(merchant: String): String {
+        val ch = merchant.trim().firstOrNull { it.isLetterOrDigit() } ?: '?'
+        return ch.uppercaseChar().toString()
+    }
+
+    fun softTint(color: Int, alpha: Int = 34): Int = ColorUtils.setAlphaComponent(color, alpha)
+
+    /** Ensures category text/initials maintain readable contrast on both light and dark cards. */
+    fun readableCategoryTextColor(c: Context, color: Int): Int {
+        val isNight = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val lum = ColorUtils.calculateLuminance(color)
+        return when {
+            isNight && lum < 0.25 -> ColorUtils.blendARGB(color, Color.WHITE, 0.45f)
+            !isNight && lum > 0.45 -> ColorUtils.blendARGB(color, Color.BLACK, 0.35f)
+            else -> color
+        }
+    }
+
+    fun tintRoundedBg(view: View, color: Int, radiusDp: Float) {
+        val radiusPx = radiusDp * view.resources.displayMetrics.density
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(color)
+        }
+    }
+
+    fun areAnimationsEnabled(c: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ValueAnimator.areAnimatorsEnabled()
+        } else {
+            runCatching {
+                Settings.Global.getFloat(c.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+            }.getOrDefault(true)
+        }
+
+    fun animateSubtleTextChange(view: View) {
+        if (!areAnimationsEnabled(view.context)) return
+        view.animate().cancel()
+        view.alpha = 0.35f
+        view.translationY = 4f * view.resources.displayMetrics.density
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(180L)
+            .start()
     }
 
     fun defaultCurrency(c: Context): String {

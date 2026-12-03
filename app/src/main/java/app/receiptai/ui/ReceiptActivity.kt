@@ -1,6 +1,9 @@
 package app.receiptai.ui
 
 import android.app.DatePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.text.Editable
@@ -41,6 +44,7 @@ class ReceiptActivity : AppCompatActivity() {
     private var source: String = Source.MANUAL
     private var fileUri: String? = null
     private var rawText: String = ""
+    private var rawTextExpanded: Boolean = false
     private var dateMillis: Long = System.currentTimeMillis()
     private var previewBitmap: Bitmap? = null
 
@@ -54,10 +58,11 @@ class ReceiptActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityReceiptBinding.inflate(layoutInflater)
         setContentView(b.root)
+        setSupportActionBar(b.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         receiptId = intent.getLongExtra(EXTRA_RECEIPT_ID, 0L)
-        title = getString(if (receiptId > 0L) R.string.title_receipt else R.string.title_new_receipt)
+        b.toolbar.title = getString(if (receiptId > 0L) R.string.title_receipt else R.string.title_new_receipt)
 
         b.btnDate.setOnClickListener { pickDate() }
         b.btnAddItem.setOnClickListener {
@@ -72,6 +77,8 @@ class ReceiptActivity : AppCompatActivity() {
                 b.etTotal.setText(Formatters.formatCentsForInput(sum))
             }
         }
+        b.headerRawText.setOnClickListener { toggleRawText() }
+        b.btnCopyRawText.setOnClickListener { copyRawText() }
 
         loadInitialData()
     }
@@ -112,6 +119,22 @@ class ReceiptActivity : AppCompatActivity() {
             }
             else -> super.onOptionsItemSelected(item)
         }
+    }
+
+    private fun toggleRawText() {
+        rawTextExpanded = !rawTextExpanded
+        b.rawTextBody.visibility = if (rawTextExpanded) View.VISIBLE else View.GONE
+        b.ivRawTextChevron.animate()
+            .rotation(if (rawTextExpanded) 180f else 0f)
+            .setDuration(180L)
+            .start()
+    }
+
+    private fun copyRawText() {
+        if (rawText.isBlank()) return
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText(getString(R.string.section_raw_text), rawText))
+        Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun loadInitialData() {
@@ -168,9 +191,18 @@ class ReceiptActivity : AppCompatActivity() {
 
     private fun bindReceipt(parsed: ParsedReceipt) {
         rawText = parsed.rawText
+        if (rawText.isNotBlank()) {
+            b.cardRawText.visibility = View.VISIBLE
+            b.tvRawText.text = rawText
+            b.rawTextBody.visibility = if (rawTextExpanded) View.VISIBLE else View.GONE
+            b.ivRawTextChevron.rotation = if (rawTextExpanded) 180f else 0f
+        } else {
+            b.cardRawText.visibility = View.GONE
+        }
+
         dateMillis = if (parsed.dateMillis > 0L) parsed.dateMillis else System.currentTimeMillis()
         b.etMerchant.setText(parsed.merchant)
-        b.btnDate.text = getString(R.string.hint_date) + ": " + Formatters.formatDate(dateMillis)
+        b.btnDate.text = Formatters.formatDate(dateMillis)
 
         val effectiveTotal = if (parsed.totalCents > 0L) parsed.totalCents else parsed.itemsSum()
         b.etTotal.setText(Formatters.formatCentsForInput(effectiveTotal, emptyIfZero = effectiveTotal == 0L))
@@ -241,7 +273,7 @@ class ReceiptActivity : AppCompatActivity() {
             { _, y, m, d ->
                 cal.set(y, m, d)
                 dateMillis = cal.timeInMillis
-                b.btnDate.text = getString(R.string.hint_date) + ": " + Formatters.formatDate(dateMillis)
+                b.btnDate.text = Formatters.formatDate(dateMillis)
             },
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),

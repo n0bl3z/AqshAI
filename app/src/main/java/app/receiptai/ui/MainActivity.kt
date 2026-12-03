@@ -6,61 +6,74 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.Menu
-import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import app.receiptai.R
 import app.receiptai.ai.Analyzers
 import app.receiptai.core.ParsedReceipt
 import app.receiptai.data.AppDatabase
-import app.receiptai.data.Category
-import app.receiptai.data.Receipt
 import app.receiptai.data.Source
 import app.receiptai.databinding.ActivityMainBinding
 import app.receiptai.databinding.DialogProgressBinding
-import app.receiptai.databinding.ItemReceiptBinding
 import app.receiptai.databinding.SheetAddEntryBinding
 import app.receiptai.input.TextExtractor
+import app.receiptai.ui.camera.ScanReceipt
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Calendar
 
-class MainActivity : AppCompatActivity() {
+enum class MainTab(val tag: String) {
+    HOME("tab_home"),
+    ANALYTICS("tab_analytics"),
+    CHAT("tab_chat"),
+    PROFILE("tab_profile"),
+}
+
+interface MainHost {
+    val selectedYear: Int
+    val selectedMonth0: Int
+    fun shiftMonth(delta: Int)
+    fun openAddSheet()
+    fun launchScanner()
+    fun openAddIncome()
+    fun openReceipt(receiptId: Long)
+    fun switchTab(tab: MainTab)
+    fun notifyDataChanged()
+}
+
+interface MonthAwareFragment {
+    fun onDataOrMonthChanged()
+}
+
+class MainActivity : AppCompatActivity(), MainHost {
 
     private lateinit var b: ActivityMainBinding
-    private lateinit var adapter: ReceiptAdapter
 
-    private var year: Int = Calendar.getInstance().get(Calendar.YEAR)
-    private var month0: Int = Calendar.getInstance().get(Calendar.MONTH)
-    private var pendingPhotoFile: File? = null
-    private var pendingPhotoUri: Uri? = null
-    private var loadJob: Job? = null
-    private var insightsJob: Job? = null
+    override var selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR)
+        private set
+    override var selectedMonth0: Int = Calendar.getInstance().get(Calendar.MONTH)
+        private set
 
-    private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val file = pendingPhotoFile
-        pendingPhotoFile = null
-        pendingPhotoUri = null
-        if (ok && file != null && file.exists() && file.length() > 0L) {
+    private var currentTab: MainTab = MainTab.HOME
+    private var imeVisible: Boolean = false
+
+    private val scanReceiptLauncher = registerForActivityResult(ScanReceipt()) { file ->
+        if (file != null && file.exists() && file.length() > 0L) {
             processReceiptUri(Uri.fromFile(file), "image/jpeg", Source.CAMERA, copyToLocal = false)
-        } else {
-            file?.delete()
         }
     }
 
@@ -82,28 +95,25 @@ class MainActivity : AppCompatActivity() {
         setContentView(b.root)
 
         if (savedInstanceState != null) {
-            year = savedInstanceState.getInt(STATE_YEAR, year)
-            month0 = savedInstanceState.getInt(STATE_MONTH, month0)
-            val savedPath = savedInstanceState.getString(STATE_PHOTO_PATH)
-            if (!savedPath.isNullOrEmpty()) {
-                pendingPhotoFile = File(savedPath)
-            }
+            selectedYear = savedInstanceState.getInt(STATE_YEAR, selectedYear)
+            selectedMonth0 = savedInstanceState.getInt(STATE_MONTH, selectedMonth0)
+            val savedTabName = savedInstanceState.getString(STATE_TAB)
+            currentTab = MainTab.entries.firstOrNull { it.name == savedTabName } ?: MainTab.HOME
         }
 
-        adapter = ReceiptAdapter { row ->
-            startActivity(
-                Intent(this, ReceiptActivity::class.java)
-                    .putExtra(ReceiptActivity.EXTRA_RECEIPT_ID, row.receipt.id)
-            )
+        b.tabHome.setOnClickListener { switchTab(MainTab.HOME) }
+        b.tabAnalytics.setOnClickListener { switchTab(MainTab.ANALYTICS) }
+        b.tabChat.setOnClickListener { switchTab(MainTab.CHAT) }
+        b.tabProfile.setOnClickListener { switchTab(MainTab.PROFILE) }
+        b.btnCenterAdd.setOnClickListener { openAddSheet() }
+
+        ViewCompat.setOnApplyWindowInsetsListener(b.rootContainer) { _, insets ->
+            imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            updateBottomBarVisibility()
+            insets
         }
-        b.rvReceipts.layoutManager = LinearLayoutManager(this)
-        b.rvReceipts.adapter = adapter
 
-        b.btnPrevMonth.setOnClickListener { shiftMonth(-1) }
-        b.btnNextMonth.setOnClickListener { shiftMonth(1) }
-        b.fabAdd.setOnClickListener { showAddSheet() }
-
-        updateMonthLabel()
+        selectTabInternal(currentTab, forceCommit = true)
 
         if (savedInstanceState == null) {
             val sharing = intent?.action == Intent.ACTION_SEND
@@ -120,143 +130,90 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt(STATE_YEAR, year)
-        outState.putInt(STATE_MONTH, month0)
-        pendingPhotoFile?.absolutePath?.let { outState.putString(STATE_PHOTO_PATH, it) }
+        outState.putInt(STATE_YEAR, selectedYear)
+        outState.putInt(STATE_MONTH, selectedMonth0)
+        outState.putString(STATE_TAB, currentTab.name)
     }
 
     override fun onResume() {
         super.onResume()
-        refreshMonth()
+        notifyDataChanged()
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.menu_main, menu)
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.menu_stats -> {
-                startActivity(
-                    Intent(this, StatsActivity::class.java)
-                        .putExtra(StatsActivity.EXTRA_YEAR, year)
-                        .putExtra(StatsActivity.EXTRA_MONTH, month0)
-                )
-                true
-            }
-            R.id.menu_categories -> {
-                startActivity(Intent(this, CategoriesActivity::class.java))
-                true
-            }
-            R.id.menu_settings -> {
-                startActivity(Intent(this, SettingsActivity::class.java))
-                true
-            }
-            else -> super.onOptionsItemSelected(item)
-        }
-    }
-
-    private fun shiftMonth(delta: Int) {
+    override fun shiftMonth(delta: Int) {
         val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month0)
+            set(Calendar.YEAR, selectedYear)
+            set(Calendar.MONTH, selectedMonth0)
             set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, delta)
         }
-        year = cal.get(Calendar.YEAR)
-        month0 = cal.get(Calendar.MONTH)
-        updateMonthLabel()
-        refreshMonth()
+        selectedYear = cal.get(Calendar.YEAR)
+        selectedMonth0 = cal.get(Calendar.MONTH)
+        notifyDataChanged()
     }
 
-    private fun updateMonthLabel() {
-        b.tvMonth.text = Formatters.monthTitle(year, month0)
+    override fun switchTab(tab: MainTab) {
+        if (tab == currentTab) return
+        selectTabInternal(tab, forceCommit = false)
     }
 
-    private fun refreshMonth() {
-        val (from, to) = Formatters.monthRange(year, month0)
-        val currency = Formatters.defaultCurrency(this)
-
-        loadJob?.cancel()
-        loadJob = lifecycleScope.launch {
-            val data = withContext(Dispatchers.IO) {
-                val dao = AppDatabase.get(this@MainActivity).dao()
-                val income = dao.incomeSum(from, to)
-                val spent = dao.spentSum(from, to)
-                val receipts = dao.receipts(from, to)
-                val catMap = dao.categories().associateBy { it.id }
-                val rows = receipts.map { r ->
-                    val items = dao.items(r.id)
-                    val topCat = items
-                        .groupBy { it.categoryId }
-                        .maxByOrNull { (_, list) -> list.sumOf { it.sumCents } }
-                        ?.key
-                        ?.let { catMap[it] }
-                    ReceiptRow(r, topCat)
-                }
-                MonthSnapshot(income, spent, rows)
-            }
-
-            b.tvIncome.text = Formatters.formatMoney(data.incomeCents, currency)
-            b.tvSpent.text = Formatters.formatMoney(data.spentCents, currency)
-            val balance = data.incomeCents - data.spentCents
-            b.tvBalance.text = Formatters.formatMoney(balance, currency)
-            b.tvBalance.setTextColor(
-                ContextCompat.getColor(
-                    this@MainActivity,
-                    if (balance >= 0L) R.color.income_green else R.color.spent_red,
-                )
-            )
-
-            adapter.submit(data.rows)
-            b.tvEmpty.visibility = if (data.rows.isEmpty()) View.VISIBLE else View.GONE
-        }
-
-        insightsJob?.cancel()
-        insightsJob = lifecycleScope.launch {
-            val tips = try {
-                Analyzers.insights(this@MainActivity, from, to).trim()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                ""
-            }
-            if (tips.isNotEmpty()) {
-                b.tvInsights.text = tips
-                b.cardInsights.visibility = View.VISIBLE
-            } else {
-                b.cardInsights.visibility = View.GONE
+    override fun notifyDataChanged() {
+        supportFragmentManager.fragments.forEach { f ->
+            if (f is MonthAwareFragment && f.isAdded) {
+                f.onDataOrMonthChanged()
             }
         }
     }
 
-    private fun showAddSheet() {
+    override fun openReceipt(receiptId: Long) {
+        startActivity(
+            Intent(this, ReceiptActivity::class.java)
+                .putExtra(ReceiptActivity.EXTRA_RECEIPT_ID, receiptId)
+        )
+    }
+
+    override fun launchScanner() {
+        try {
+            scanReceiptLauncher.launch(Unit)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.error_no_camera, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun openAddIncome() {
+        Formatters.showAddIncomeDialog(this, defaultDateInSelectedMonth()) { notifyDataChanged() }
+    }
+
+    override fun openAddSheet() {
         val dialog = BottomSheetDialog(this)
         val s = SheetAddEntryBinding.inflate(layoutInflater)
         dialog.setContentView(s.root)
 
-        val clipImageUri = peekClipboardImageUri()
-        if (clipImageUri != null) {
-            s.actionPastePhoto.visibility = View.VISIBLE
-            s.actionPastePhoto.setOnClickListener {
-                dialog.dismiss()
-                val uri = readClipboardImageUri()
-                if (uri != null) {
-                    processReceiptUri(uri, contentResolver.getType(uri) ?: "image/*", Source.GALLERY, copyToLocal = true)
-                } else {
-                    Toast.makeText(this, R.string.error_clipboard_no_image, Toast.LENGTH_SHORT).show()
-                }
-            }
+        val hasClipImage = peekClipboardImageUri() != null
+        if (hasClipImage) {
+            s.tvPasteSubtitle.setText(R.string.action_paste_photo_ready)
+            s.tvPasteSubtitle.setTextColor(ContextCompat.getColor(this, R.color.brand_primary))
+        } else {
+            s.tvPasteSubtitle.setText(R.string.action_paste_photo_sub)
+            s.tvPasteSubtitle.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
         }
 
-        s.actionTakePhoto.setOnClickListener {
+        s.actionScanReceipt.setOnClickListener {
             dialog.dismiss()
-            launchCamera()
+            launchScanner()
         }
         s.actionPickPhoto.setOnClickListener {
             dialog.dismiss()
             pickImageLauncher.launch("image/*")
+        }
+        s.actionPastePhoto.setOnClickListener {
+            dialog.dismiss()
+            val uri = readClipboardImageUri()
+            if (uri != null) {
+                processReceiptUri(uri, contentResolver.getType(uri) ?: "image/*", Source.GALLERY, copyToLocal = true)
+            } else {
+                Toast.makeText(this, R.string.error_clipboard_no_image, Toast.LENGTH_SHORT).show()
+            }
         }
         s.actionPickDoc.setOnClickListener {
             dialog.dismiss()
@@ -268,37 +225,78 @@ class MainActivity : AppCompatActivity() {
         }
         s.actionAddIncome.setOnClickListener {
             dialog.dismiss()
-            val defaultDate = defaultDateInSelectedMonth()
-            Formatters.showAddIncomeDialog(this, defaultDate) { refreshMonth() }
+            openAddIncome()
         }
 
         dialog.show()
     }
 
+    private fun selectTabInternal(tab: MainTab, forceCommit: Boolean) {
+        currentTab = tab
+        val fm = supportFragmentManager
+        val tx = fm.beginTransaction()
+        if (!forceCommit) {
+            tx.setCustomAnimations(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+
+        for (t in MainTab.entries) {
+            val existing = fm.findFragmentByTag(t.tag)
+            if (t == tab) {
+                if (existing == null) {
+                    tx.add(R.id.fragmentContainer, createFragment(t), t.tag)
+                } else {
+                    tx.show(existing)
+                }
+            } else if (existing != null && !existing.isHidden) {
+                tx.hide(existing)
+            }
+        }
+        tx.commitNowAllowingStateLoss()
+
+        updateTabStyles()
+        updateBottomBarVisibility()
+        (fm.findFragmentByTag(tab.tag) as? MonthAwareFragment)?.onDataOrMonthChanged()
+    }
+
+    private fun createFragment(tab: MainTab): Fragment = when (tab) {
+        MainTab.HOME -> HomeFragment()
+        MainTab.ANALYTICS -> AnalyticsFragment()
+        MainTab.CHAT -> ChatFragment()
+        MainTab.PROFILE -> ProfileFragment()
+    }
+
+    private fun updateTabStyles() {
+        val activeColor = ContextCompat.getColor(this, R.color.brand_primary)
+        val inactiveColor = ContextCompat.getColor(this, R.color.nav_inactive)
+
+        fun styleSlot(pill: View, icon: ImageView, label: TextView, active: Boolean) {
+            pill.setBackgroundResource(if (active) R.drawable.bg_nav_pill else 0)
+            val color = if (active) activeColor else inactiveColor
+            icon.imageTintList = android.content.res.ColorStateList.valueOf(color)
+            label.setTextColor(color)
+        }
+
+        styleSlot(b.pillHome, b.ivNavHome, b.tvNavHome, currentTab == MainTab.HOME)
+        styleSlot(b.pillAnalytics, b.ivNavAnalytics, b.tvNavAnalytics, currentTab == MainTab.ANALYTICS)
+        styleSlot(b.pillChat, b.ivNavChat, b.tvNavChat, currentTab == MainTab.CHAT)
+        styleSlot(b.pillProfile, b.ivNavProfile, b.tvNavProfile, currentTab == MainTab.PROFILE)
+    }
+
+    private fun updateBottomBarVisibility() {
+        val hide = imeVisible && currentTab == MainTab.CHAT
+        b.bottomBarWrapper.visibility = if (hide) View.GONE else View.VISIBLE
+    }
+
     private fun defaultDateInSelectedMonth(): Long {
         val now = Calendar.getInstance()
-        if (now.get(Calendar.YEAR) == year && now.get(Calendar.MONTH) == month0) {
+        if (now.get(Calendar.YEAR) == selectedYear && now.get(Calendar.MONTH) == selectedMonth0) {
             return now.timeInMillis
         }
         return Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month0)
+            set(Calendar.YEAR, selectedYear)
+            set(Calendar.MONTH, selectedMonth0)
             set(Calendar.DAY_OF_MONTH, 1)
         }.timeInMillis
-    }
-
-    private fun launchCamera() {
-        val (file, uri) = ReceiptFiles.createCameraPhoto(this)
-        pendingPhotoFile = file
-        pendingPhotoUri = uri
-        try {
-            takePictureLauncher.launch(uri)
-        } catch (_: ActivityNotFoundException) {
-            file.delete()
-            pendingPhotoFile = null
-            pendingPhotoUri = null
-            Toast.makeText(this, R.string.error_no_camera, Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun peekClipboardImageUri(): Uri? {
@@ -448,54 +446,9 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private data class MonthSnapshot(
-        val incomeCents: Long,
-        val spentCents: Long,
-        val rows: List<ReceiptRow>,
-    )
-
-    private data class ReceiptRow(
-        val receipt: Receipt,
-        val topCategory: Category?,
-    )
-
-    private class ReceiptAdapter(
-        private val onClick: (ReceiptRow) -> Unit,
-    ) : RecyclerView.Adapter<ReceiptAdapter.VH>() {
-
-        private var items: List<ReceiptRow> = emptyList()
-
-        fun submit(newItems: List<ReceiptRow>) {
-            items = newItems
-            notifyDataSetChanged()
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val b = ItemReceiptBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-            return VH(b)
-        }
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val row = items[position]
-            val r = row.receipt
-            val ctx = holder.itemView.context
-            holder.b.tvMerchant.text = r.merchant.ifBlank { ctx.getString(R.string.untitled_merchant) }
-            val dateStr = Formatters.formatDate(r.dateMillis)
-            val catName = row.topCategory?.name
-            holder.b.tvSubline.text = if (catName.isNullOrBlank()) dateStr else "$dateStr · $catName"
-            holder.b.tvTotal.text = Formatters.formatMoney(r.totalCents, r.currency)
-            Formatters.tintDot(holder.b.viewCatDot, row.topCategory?.color ?: 0xFF9E9E9E.toInt())
-            holder.itemView.setOnClickListener { onClick(row) }
-        }
-
-        override fun getItemCount(): Int = items.size
-
-        class VH(val b: ItemReceiptBinding) : RecyclerView.ViewHolder(b.root)
-    }
-
     companion object {
         private const val STATE_YEAR = "year"
         private const val STATE_MONTH = "month"
-        private const val STATE_PHOTO_PATH = "photo_path"
+        private const val STATE_TAB = "tab"
     }
 }
