@@ -154,7 +154,7 @@ class CameraActivity : AppCompatActivity() {
         releaseCamera()
         writing?.delete()
         writing = null
-        if (!isChangingConfigurations || isFinishing) photo?.delete()
+        if (isFinishing) photo?.delete() // kept when the system destroys us: onSaveInstanceState restores it
         super.onDestroy()
     }
 
