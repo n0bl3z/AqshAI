@@ -1,5 +1,6 @@
 package app.receiptai.ui
 
+import androidx.room.withTransaction
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -146,7 +147,14 @@ class CategoriesActivity : AppCompatActivity() {
                         } else if (byName != null && byName.id != existing.id) {
                             true
                         } else {
-                            dao.update(existing.copy(name = name, color = selectedColor, limitCents = limitCents))
+                            val db = AppDatabase.get(this@CategoriesActivity)
+                            db.withTransaction {
+                                dao.update(existing.copy(name = name, color = selectedColor, limitCents = limitCents))
+                                if (!existing.name.equals(name, ignoreCase = true)) {
+                                    dao.moveLearned(existing.name, name)
+                                    dao.deleteLearned(existing.name)
+                                }
+                            }
                             false
                         }
                     }
@@ -175,8 +183,10 @@ class CategoriesActivity : AppCompatActivity() {
             .setNegativeButton(R.string.action_cancel, null)
             .setPositiveButton(R.string.action_delete) { _, _ ->
                 lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        val dao = AppDatabase.get(this@CategoriesActivity).dao()
+                    val appDb = AppDatabase.get(this@CategoriesActivity)
+                    appDb.withTransaction {
+                        val dao = appDb.dao()
+                        dao.deleteLearned(cat.name)
                         val other = dao.categoryByName(otherName) ?: run {
                             val id = dao.insert(Category(name = otherName, color = 0xFF757575.toInt(), auto = false))
                             if (id > 0L) Category(id = id, name = otherName, color = 0xFF757575.toInt())

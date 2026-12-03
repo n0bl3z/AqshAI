@@ -83,7 +83,7 @@ internal fun requestApiReceipt(
 
 internal fun requestJson(prefs: SharedPreferences, system: String, content: Any): JSONObject? {
     if (prefs.getString(Prefs.AI_MODE, Prefs.MODE_LOCAL) != Prefs.MODE_API) return null
-    val key = prefs.getString(Prefs.API_KEY, "").orEmpty().trim().ifEmpty { return null }
+    val key = prefs.getString(Prefs.API_KEY, "").orEmpty().trim() // empty is valid: Ollama/LM Studio need no key
     val url = prefs.getString(Prefs.API_URL, Prefs.DEF_API_URL).orEmpty().trim().trimEnd('/')
     val model = prefs.getString(Prefs.API_MODEL, Prefs.DEF_API_MODEL).orEmpty().trim()
     if (model.isEmpty()) return null
@@ -100,10 +100,10 @@ internal fun requestJson(prefs: SharedPreferences, system: String, content: Any)
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 30_000
-            connection.readTimeout = 30_000
+            connection.readTimeout = 90_000 // vision models on a home PC can be slow
             connection.instanceFollowRedirects = false
             connection.doOutput = true
-            connection.setRequestProperty("Authorization", "Bearer $key")
+            if (key.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $key")
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             val bytes = request.toString().toByteArray(Charsets.UTF_8)
             connection.setFixedLengthStreamingMode(bytes.size)
@@ -112,7 +112,8 @@ internal fun requestJson(prefs: SharedPreferences, system: String, content: Any)
             val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val answer = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
                 ?.text("content") ?: return null
-            JSONObject(answer)
+            // Local models often ignore response_format and wrap the JSON in ``` fences or prose.
+            JSONObject(answer.substring(answer.indexOf('{'), answer.lastIndexOf('}') + 1))
         } finally {
             connection.disconnect()
         }

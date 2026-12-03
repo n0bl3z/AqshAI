@@ -37,8 +37,13 @@ private val merchantHints = linkedMapOf(
 
 private val tokenPattern = Regex("""\p{L}{2,}""")
 
+// Units and packaging appear on every receipt line; learning them would pull all items into one category.
+private val stopWords = setOf(
+    "шт", "кг", "гр", "мл", "уп", "пак", "упак", "штук", "литр", "кор", "бут", "дана", "pcs", "kg", "ml", "pc",
+)
+
 internal fun words(name: String): List<String> = tokenPattern.findAll(name.lowercase(Locale.ROOT).replace('ё', 'е'))
-    .map { it.value }.distinct().take(32).toList()
+    .map { it.value }.filter { it !in stopWords }.distinct().take(32).toList()
 
 internal data class TokenEvidence(val category: String, val token: String, val count: Long, val correction: Boolean = false)
 
@@ -48,13 +53,14 @@ internal class Categorizer(evidence: List<TokenEvidence> = emptyList()) {
 
     fun category(name: String, merchant: String): String {
         val tokens = words(name)
-        val learned = corrections.classify(tokens) ?: saved.classify(tokens)
-        if (learned != null) return learned
+        corrections.classify(tokens)?.let { return it }
 
+        // Seed keywords beat evidence from saved receipts: those were mostly guessed by this same model.
         val seed = keywordStems.mapValues { (_, stems) ->
             tokens.sumOf { token -> stems.filter(token::startsWith).maxOfOrNull(String::length) ?: 0 }
         }.maxByOrNull { it.value }
         if (seed != null && seed.value > 0) return seed.key
+        saved.classify(tokens)?.let { return it }
 
         val merchantWords = " " + words(merchant).joinToString(" ") + " "
         return merchantHints.entries.firstOrNull { (_, hints) -> hints.any { " $it " in merchantWords } }

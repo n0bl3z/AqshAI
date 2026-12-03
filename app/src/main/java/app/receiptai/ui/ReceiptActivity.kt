@@ -46,6 +46,7 @@ class ReceiptActivity : AppCompatActivity() {
     private val categoryOptions = mutableListOf<String>()
     private val itemRows = mutableListOf<ItemRowHolder>()
     private var duplicateConfirmed = false
+    private var saved = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +75,8 @@ class ReceiptActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // An abandoned new draft leaves its copied photo/PDF behind in filesDir: drop it.
+        if (isFinishing && !saved && receiptId == 0L) ReceiptFiles.deleteOwned(this, fileUri)
         previewBitmap?.recycle()
         previewBitmap = null
         super.onDestroy()
@@ -450,6 +453,7 @@ class ReceiptActivity : AppCompatActivity() {
                 } else {
                     Repo.saveReceipt(this@ReceiptActivity, parsed, source, fileUri)
                 }
+                saved = true
                 Toast.makeText(this@ReceiptActivity, R.string.toast_receipt_saved, Toast.LENGTH_SHORT).show()
                 finish()
             } catch (e: CancellationException) {
@@ -477,6 +481,7 @@ class ReceiptActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         AppDatabase.get(this@ReceiptActivity).dao().delete(entity)
+                        ReceiptFiles.deleteOwned(this@ReceiptActivity, entity.fileUri)
                     }
                     Toast.makeText(this@ReceiptActivity, R.string.toast_receipt_deleted, Toast.LENGTH_SHORT).show()
                     finish()

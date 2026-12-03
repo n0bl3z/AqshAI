@@ -68,7 +68,7 @@ class AnalyzerLogicTest {
 
     @Test
     fun budgetsSumExactlyIncludingSmallAndLargeIncomes() {
-        assertEquals(mapOf("Продукты" to 5000L, "Развлечения" to 3000L, SAVINGS_CATEGORY to 2000L),
+        assertEquals(mapOf("Продукты" to 2500L, "Коммунальные платежи" to 1000L, "Транспорт" to 1000L, "Связь и интернет" to 500L, "Кафе и рестораны" to 1000L, "Развлечения" to 1000L, "Одежда и обувь" to 1000L, SAVINGS_CATEGORY to 2000L),
             localBudget(10000, emptyMap()))
         val spending = mapOf("Продукты" to Long.MAX_VALUE, "Транспорт" to Long.MAX_VALUE / 3)
         for (income in listOf(1L, 7L, 9L, 101L, 10001L, Long.MAX_VALUE)) {

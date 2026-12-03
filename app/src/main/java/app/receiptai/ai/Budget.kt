@@ -16,7 +16,11 @@ internal fun localBudget(incomeCents: Long, spending: Map<String, Long>): Map<St
     val weights: Map<String, Long>
     if (history.isEmpty()) {
         savings = incomeCents / 5 + if (incomeCents % 5 == 0L) 0 else 1
-        weights = linkedMapOf("Продукты" to 50, "Развлечения" to 30)
+        // 50/30/20: needs 50, wants 30 (savings 20 above)
+        weights = linkedMapOf(
+            "Продукты" to 25, "Коммунальные платежи" to 10, "Транспорт" to 10, "Связь и интернет" to 5,
+            "Кафе и рестораны" to 10, "Развлечения" to 10, "Одежда и обувь" to 10,
+        )
     } else {
         savings = minimumSavings(incomeCents)
         // Dividing each three-month total by three leaves the proportions unchanged.

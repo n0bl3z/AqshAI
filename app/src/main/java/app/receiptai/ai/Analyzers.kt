@@ -24,9 +24,7 @@ object Analyzers {
         withContext(Dispatchers.IO) {
             val prefs = Prefs.get(c)
             val model = AppDatabase.get(c).dao().categorizer()
-            val remote = if (prefs.getString(Prefs.AI_MODE, Prefs.MODE_LOCAL) == Prefs.MODE_API &&
-                !prefs.getString(Prefs.API_KEY, "").isNullOrBlank()
-            ) {
+            val remote = if (prefs.getString(Prefs.AI_MODE, Prefs.MODE_LOCAL) == Prefs.MODE_API) {
                 requestApiReceipt(prefs, rawText, jpeg, categories, model::category)
             } else null
             val receipt = remote ?: parseLocalReceipt(rawText).apply {

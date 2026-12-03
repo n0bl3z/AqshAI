@@ -62,6 +62,13 @@ object DraftHolder {
 }
 
 object ReceiptFiles {
+    /** Deletes a receipt file only if it lives in our own filesDir (never a user's original). */
+    fun deleteOwned(c: Context, uri: String?) {
+        val path = uri?.let(Uri::parse)?.takeIf { it.scheme == "file" }?.path ?: return
+        val file = File(path)
+        if (file.canonicalPath.startsWith(c.filesDir.canonicalPath + File.separator)) file.delete()
+    }
+
     fun createCameraPhoto(c: Context): Pair<File, Uri> {
         val dir = File(c.filesDir, "photos").apply { mkdirs() }
         val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")

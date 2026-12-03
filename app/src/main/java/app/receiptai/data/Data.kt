@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import androidx.room.*
 import app.receiptai.ai.Categorizer
+import app.receiptai.ai.OTHER_CATEGORY
 import app.receiptai.ai.TokenEvidence
 import app.receiptai.ai.words
 import app.receiptai.core.ParsedReceipt
@@ -131,6 +132,12 @@ interface ReceiptDao {
 
     @Query("UPDATE learned_token SET count = count + 1 WHERE category = :category AND token = :token AND correction = :correction")
     suspend fun incrementToken(category: String, token: String, correction: Boolean): Int
+
+    // Learned evidence is keyed by category NAME: keep it in sync, or a deleted/renamed category is re-created.
+    @Query("UPDATE OR IGNORE learned_token SET category = :to WHERE category = :from COLLATE NOCASE")
+    suspend fun moveLearned(from: String, to: String)
+    @Query("DELETE FROM learned_token WHERE category = :name COLLATE NOCASE")
+    suspend fun deleteLearned(name: String)
 }
 
 @Database(entities = [Category::class, Receipt::class, Item::class, Income::class, LearnedToken::class], version = 1, exportSchema = false)
@@ -259,9 +266,18 @@ private suspend fun ReceiptDao.storeItems(id: Long, receipt: ParsedReceipt): Lis
         }
         Item(receiptId = id, name = item.name, qty = item.qty, sumCents = item.sumCents, categoryId = category.id) to category.name
     }
-    insertItems(items.map { it.first })
-    return items
+    // OCR often misses lines: book the unexplained part of the total so per-category stats add up to spending.
+    val gap = receipt.effectiveTotal() - items.sumOf { it.first.sumCents }
+    val rest = if (gap <= 0) emptyList() else {
+        val other = existing.firstOrNull { it.name.equals(OTHER_CATEGORY, ignoreCase = true) }
+            ?: Category(name = OTHER_CATEGORY, color = categoryColor(existing), auto = true).let { it.copy(id = insert(it)) }
+        listOf(Item(receiptId = id, name = UNITEMIZED, qty = 1.0, sumCents = gap, categoryId = other.id))
+    }
+    insertItems(items.map { it.first } + rest)
+    return items // the filler line is not taught to the categorizer
 }
+
+internal const val UNITEMIZED = "Без расшифровки"
 
 private val palette = listOf(
     0xff2e7d32, 0xff1565c0, 0xffad5700, 0xff7b1fa2, 0xff00796b, 0xffc62828,
