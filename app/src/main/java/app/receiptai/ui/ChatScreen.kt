@@ -2,12 +2,6 @@ package app.receiptai.ui
 
 import android.app.Application
 import android.widget.Toast
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,21 +29,27 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +58,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -179,7 +178,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class,
+)
 @Composable
 fun ChatScreen(
     dataVersion: Long,
@@ -221,7 +224,7 @@ fun ChatScreen(
         TopAppBar(
             title = {
                 Column {
-                    Text(stringResource(R.string.title_chat), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.title_chat), style = MaterialTheme.typography.titleLarge)
                     if (state.subtitle.isNotEmpty()) {
                         Text(
                             state.subtitle,
@@ -235,16 +238,14 @@ fun ChatScreen(
                 if (!isEmpty) {
                     IconButton(onClick = { showClearDialog = true }) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_delete),
+                            imageVector = Icons.Rounded.Delete,
                             contentDescription = stringResource(R.string.chat_clear),
-                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         )
-        HorizontalDivider(color = ReceiptTheme.extraColors.outlineSubtle)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (isEmpty) {
@@ -258,15 +259,15 @@ fun ChatScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
+                            .size(68.dp)
+                            .clip(MaterialShapes.SoftBurst.toShape())
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_sparkle),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(32.dp),
                         )
                     }
@@ -279,7 +280,7 @@ fun ChatScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         stringResource(R.string.chat_empty_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
@@ -293,13 +294,7 @@ fun ChatScreen(
                             for (q in state.suggestions) {
                                 SuggestionChip(
                                     onClick = { viewModel.send(q) },
-                                    label = { Text(q, style = MaterialTheme.typography.bodyMedium) },
-                                    shape = CircleShape,
-                                    colors = SuggestionChipDefaults.suggestionChipColors(
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        labelColor = MaterialTheme.colorScheme.onSurface,
-                                    ),
-                                    border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
+                                    label = { Text(q) },
                                 )
                             }
                         }
@@ -328,10 +323,9 @@ fun ChatScreen(
             }
         }
 
-        // Bottom input bar
-        Surface(color = MaterialTheme.colorScheme.surface) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column {
-                HorizontalDivider(color = ReceiptTheme.extraColors.outlineSubtle)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -341,17 +335,12 @@ fun ChatScreen(
                     TextField(
                         value = inputText,
                         onValueChange = { inputText = it },
-                        placeholder = {
-                            Text(
-                                stringResource(R.string.chat_input_hint),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
+                        placeholder = { Text(stringResource(R.string.chat_input_hint)) },
                         maxLines = 4,
                         shape = RoundedCornerShape(24.dp),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                             disabledIndicatorColor = Color.Transparent,
@@ -373,7 +362,7 @@ fun ChatScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     val canSend = inputText.isNotBlank() && !state.isWaiting
-                    Surface(
+                    FilledIconButton(
                         onClick = {
                             if (canSend) {
                                 val q = inputText
@@ -383,17 +372,12 @@ fun ChatScreen(
                         },
                         enabled = canSend,
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = if (canSend) 1f else 0.45f),
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_send),
-                                contentDescription = stringResource(R.string.chat_send),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = stringResource(R.string.chat_send),
+                        )
                     }
                 }
             }
@@ -415,7 +399,7 @@ fun ChatScreen(
                         viewModel.clearChat()
                     },
                 ) {
-                    Text(stringResource(R.string.action_delete), color = ReceiptTheme.extraColors.spentRed)
+                    Text(stringResource(R.string.action_delete), color = ReceiptTheme.extraColors.expense)
                 }
             },
         )
@@ -451,6 +435,7 @@ private fun UserBubble(message: ChatMessage) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AiBubble(message: ChatMessage) {
     Row(
@@ -462,15 +447,15 @@ private fun AiBubble(message: ChatMessage) {
         Box(
             modifier = Modifier
                 .padding(bottom = 18.dp)
-                .size(32.dp)
-                .clip(CircleShape)
+                .size(34.dp)
+                .clip(MaterialShapes.SoftBurst.toShape())
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_sparkle),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -478,8 +463,8 @@ private fun AiBubble(message: ChatMessage) {
         Column(modifier = Modifier.widthIn(max = 320.dp)) {
             Surface(
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 SelectionContainer {
                     Text(
@@ -500,62 +485,31 @@ private fun AiBubble(message: ChatMessage) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TypingIndicatorRow() {
-    val transition = rememberInfiniteTransition(label = "typing_dots")
-    val dot1 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550, delayMillis = 0), RepeatMode.Reverse),
-        label = "d1",
-    )
-    val dot2 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550, delayMillis = 180), RepeatMode.Reverse),
-        label = "d2",
-    )
-    val dot3 by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550, delayMillis = 360), RepeatMode.Reverse),
-        label = "d3",
-    )
-
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
+                .size(34.dp)
+                .clip(MaterialShapes.SoftBurst.toShape())
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_sparkle),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(18.dp),
             )
         }
         Spacer(Modifier.width(8.dp))
         Surface(
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                for (alpha in listOf(dot1, dot2, dot3)) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .alpha(alpha)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
+            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                LoadingIndicator(modifier = Modifier.size(32.dp))
             }
         }
     }

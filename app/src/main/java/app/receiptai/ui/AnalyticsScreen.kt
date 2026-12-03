@@ -2,7 +2,6 @@ package app.receiptai.ui
 
 import android.app.Application
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,29 +14,41 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,7 +106,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
+import java.time.ZoneId
 import kotlin.math.roundToInt
+
+enum class AnalyticsPeriod(val monthsCount: Int, val label: String) {
+    MONTH(1, "Месяц"),
+    QUARTER(3, "3 мес."),
+    YEAR(12, "Год"),
+}
 
 data class BudgetPlanPreview(
     val incomeCents: Long,
@@ -103,6 +122,7 @@ data class BudgetPlanPreview(
 
 data class AnalyticsUiState(
     val month: YearMonth = YearMonth.now(),
+    val period: AnalyticsPeriod = AnalyticsPeriod.MONTH,
     val currency: String = "KZT",
     val categories: List<CategorySum> = emptyList(),
     val totalSpent: Long = 0L,
@@ -121,8 +141,16 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var loadJob: Job? = null
 
-    fun refresh(month: YearMonth) {
-        val (from, to) = Formatters.monthRange(month)
+    fun setPeriod(period: AnalyticsPeriod) {
+        _state.update { it.copy(period = period) }
+        refresh(_state.value.month, period)
+    }
+
+    fun refresh(month: YearMonth, period: AnalyticsPeriod = _state.value.period) {
+        val zone = ZoneId.systemDefault()
+        val startMonth = month.minusMonths((period.monthsCount - 1).toLong())
+        val from = startMonth.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val currency = Formatters.defaultCurrency(app)
 
         loadJob?.cancel()
@@ -134,23 +162,37 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                 val incomes = dao.incomes(from, to)
                 val totalIncome = dao.incomeSum(from, to)
                 val receipts = dao.receipts(from, to)
-                val daysInMonth = month.lengthOfMonth()
-                val byDay = LongArray(daysInMonth + 1)
-                for (r in receipts) {
-                    val day = Formatters.dayOfMonth(r.dateMillis)
-                    if (day in 1..daysInMonth) byDay[day] += r.totalCents
-                }
-                val daily = if (receipts.isEmpty()) {
+
+                val seriesPoints: List<Pair<Int, Double>> = if (receipts.isEmpty()) {
                     emptyList()
-                } else {
+                } else if (period == AnalyticsPeriod.MONTH) {
+                    val daysInMonth = month.lengthOfMonth()
+                    val byDay = LongArray(daysInMonth + 1)
+                    for (r in receipts) {
+                        val day = Formatters.dayOfMonth(r.dateMillis)
+                        if (day in 1..daysInMonth) byDay[day] += r.totalCents
+                    }
                     (1..daysInMonth).map { d -> d to (byDay[d] / 100.0) }
+                } else {
+                    val byMonth = LinkedHashMap<Int, Long>()
+                    for (i in 0 until period.monthsCount) {
+                        val ym = startMonth.plusMonths(i.toLong())
+                        byMonth[ym.monthValue] = 0L
+                    }
+                    for (r in receipts) {
+                        val m = Formatters.localDateFromMillis(r.dateMillis).monthValue
+                        byMonth[m] = (byMonth[m] ?: 0L) + r.totalCents
+                    }
+                    byMonth.entries.map { (m, cents) -> m to (cents / 100.0) }
                 }
+
                 AnalyticsUiState(
                     month = month,
+                    period = period,
                     currency = currency,
                     categories = byCat,
                     totalSpent = totalSpent,
-                    dailySpending = daily,
+                    dailySpending = seriesPoints,
                     incomes = incomes,
                     totalIncome = totalIncome,
                 )
@@ -238,6 +280,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnalyticsScreen(
     selectedMonth: YearMonth,
@@ -249,6 +292,7 @@ fun AnalyticsScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var showPlanIncomePrompt by remember { mutableStateOf(false) }
     var incomeToDelete by remember { mutableStateOf<Income?>(null) }
@@ -265,61 +309,88 @@ fun AnalyticsScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "month_pill") {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                MonthSwitcherPill(
-                    month = selectedMonth,
-                    onPrev = { onShiftMonth(-1) },
-                    onNext = { onShiftMonth(1) },
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            MediumTopAppBar(
+                title = { Text(stringResource(R.string.nav_analytics)) },
+                actions = {
+                    MonthStepperActions(
+                        month = selectedMonth,
+                        onPrev = { onShiftMonth(-1) },
+                        onNext = { onShiftMonth(1) },
+                    )
+                },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Canonical SingleChoiceSegmentedButtonRow for period selection
+            item(key = "period_selector") {
+                val periods = AnalyticsPeriod.entries
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    periods.forEachIndexed { index, period ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = periods.size),
+                            selected = state.period == period,
+                            onClick = { viewModel.setPeriod(period) },
+                            label = { Text(period.label) },
+                        )
+                    }
+                }
+            }
+
+            // Spending by category (Vico PieChart donut + legend/budget progress rows)
+            item(key = "spending_card") {
+                CategorySpendingCard(
+                    categories = state.categories,
+                    totalSpent = state.totalSpent,
+                    period = state.period,
+                    currency = state.currency,
                 )
             }
-        }
 
-        // Spending by category (Vico PieChart donut + legend/budget progress rows)
-        item(key = "spending_card") {
-            CategorySpendingCard(
-                categories = state.categories,
-                totalSpent = state.totalSpent,
-                currency = state.currency,
-            )
-        }
-
-        // Daily spending in month (Vico CartesianChart column chart)
-        if (state.dailySpending.isNotEmpty()) {
-            item(key = "daily_chart") {
-                DailySpendingCard(dailySpending = state.dailySpending)
+            // Daily / period spending chart (Vico CartesianChart column chart)
+            if (state.dailySpending.isNotEmpty()) {
+                item(key = "daily_chart") {
+                    DailySpendingCard(
+                        dailySpending = state.dailySpending,
+                        isMonthly = state.period == AnalyticsPeriod.MONTH,
+                    )
+                }
             }
-        }
 
-        // AI Income Split CTA
-        item(key = "plan_budget_cta") {
-            PlanBudgetCard(
-                onClick = {
-                    if (state.totalIncome > 0L) {
-                        viewModel.runBudgetPlan(state.totalIncome)
-                    } else {
-                        showPlanIncomePrompt = true
-                    }
-                },
-            )
-        }
+            // AI Income Split CTA
+            item(key = "plan_budget_cta") {
+                PlanBudgetCard(
+                    onClick = {
+                        if (state.totalIncome > 0L) {
+                            viewModel.runBudgetPlan(state.totalIncome)
+                        } else {
+                            showPlanIncomePrompt = true
+                        }
+                    },
+                )
+            }
 
-        // Incomes Section
-        item(key = "incomes_card") {
-            IncomesSectionCard(
-                incomes = state.incomes,
-                totalIncome = state.totalIncome,
-                currency = state.currency,
-                onAddIncome = onAddIncome,
-                onDeleteIncome = { incomeToDelete = it },
-            )
+            // Incomes Section
+            item(key = "incomes_card") {
+                IncomesSectionCard(
+                    incomes = state.incomes,
+                    totalIncome = state.totalIncome,
+                    currency = state.currency,
+                    onAddIncome = onAddIncome,
+                    onDeleteIncome = { incomeToDelete = it },
+                )
+            }
         }
     }
 
@@ -381,7 +452,7 @@ fun AnalyticsScreen(
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                     modifier = Modifier.padding(vertical = 8.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                    LoadingIndicator(modifier = Modifier.size(40.dp))
                     Text(stringResource(R.string.planning_budget), style = MaterialTheme.typography.bodyLarge)
                 }
             },
@@ -425,20 +496,21 @@ fun AnalyticsScreen(
                         viewModel.deleteIncome(inc, onDataChanged)
                     },
                 ) {
-                    Text(stringResource(R.string.action_delete), color = ReceiptTheme.extraColors.spentRed)
+                    Text(stringResource(R.string.action_delete), color = ReceiptTheme.extraColors.expense)
                 }
             },
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CategorySpendingCard(
     categories: List<CategorySum>,
     totalSpent: Long,
+    period: AnalyticsPeriod,
     currency: String,
 ) {
-    val extras = ReceiptTheme.extraColors
     val nonZero = remember(categories) { categories.filter { it.sumCents > 0L } }
     val pieProducer = remember { PieChartModelProducer() }
 
@@ -452,10 +524,8 @@ private fun CategorySpendingCard(
         }
     }
 
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, extras.outlineSubtle),
+    ElevatedCard(
+        shape = RoundedCornerShape(28.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -465,7 +535,7 @@ private fun CategorySpendingCard(
             if (nonZero.isEmpty()) {
                 Text(
                     text = stringResource(R.string.empty_stats_spending),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -473,7 +543,6 @@ private fun CategorySpendingCard(
                         .padding(vertical = 24.dp),
                 )
             } else {
-                // Vico 3.4 PieChart in donut configuration + centered total
                 val slices = remember(nonZero) {
                     nonZero.map { PieChart.Slice(fill = Fill(Color(it.color))) }
                 }
@@ -517,7 +586,12 @@ private fun CategorySpendingCard(
                 val denom = if (totalSpent > 0L) totalSpent else nonZero.sumOf { it.sumCents }.coerceAtLeast(1L)
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     for (cat in categories) {
-                        CategoryLegendRow(cat = cat, denom = denom, currency = currency)
+                        CategoryLegendRow(
+                            cat = cat,
+                            denom = denom,
+                            limitScaleMonths = period.monthsCount,
+                            currency = currency,
+                        )
                     }
                 }
             }
@@ -525,29 +599,32 @@ private fun CategorySpendingCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CategoryLegendRow(
     cat: CategorySum,
     denom: Long,
+    limitScaleMonths: Int,
     currency: String,
 ) {
     val extras = ReceiptTheme.extraColors
     val sharePct = ((cat.sumCents * 100.0) / denom).roundToInt().coerceIn(0, 100)
-    val hasLimit = cat.limitCents > 0L
-    val overLimit = hasLimit && cat.sumCents > cat.limitCents
+    val scaledLimit = cat.limitCents * limitScaleMonths
+    val hasLimit = scaledLimit > 0L
+    val overLimit = hasLimit && cat.sumCents > scaledLimit
     val progress = if (hasLimit) {
-        (cat.sumCents.toFloat() / cat.limitCents.toFloat()).coerceIn(0f, 1f)
+        (cat.sumCents.toFloat() / scaledLimit.toFloat()).coerceIn(0f, 1f)
     } else {
         (cat.sumCents.toFloat() / denom.toFloat()).coerceIn(0f, 1f)
     }
-    val barColor = if (overLimit) extras.spentRed else Color(cat.color)
+    val barColor = if (overLimit) extras.expense else Color(cat.color)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
+                    .size(14.dp)
+                    .clip(MaterialShapes.Cookie6Sided.toShape())
                     .background(Color(cat.color)),
             )
             Spacer(Modifier.width(10.dp))
@@ -559,11 +636,11 @@ private fun CategoryLegendRow(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                 Text(
                     text = "$sharePct%",
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
@@ -577,7 +654,7 @@ private fun CategoryLegendRow(
         LinearProgressIndicator(
             progress = { progress },
             color = barColor,
-            trackColor = extras.progressTrack,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             strokeCap = StrokeCap.Round,
             modifier = Modifier
                 .fillMaxWidth()
@@ -586,21 +663,24 @@ private fun CategoryLegendRow(
         )
         if (hasLimit) {
             Spacer(Modifier.height(4.dp))
-            val limitStr = Formatters.formatMoney(cat.limitCents, currency)
+            val limitStr = Formatters.formatMoney(scaledLimit, currency)
             Text(
                 text = stringResource(
                     if (overLimit) R.string.label_limit_exceeded else R.string.label_limit_progress,
                     limitStr,
                 ),
                 style = MaterialTheme.typography.labelMedium,
-                color = if (overLimit) extras.spentRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (overLimit) extras.expense else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
 
 @Composable
-private fun DailySpendingCard(dailySpending: List<Pair<Int, Double>>) {
+private fun DailySpendingCard(
+    dailySpending: List<Pair<Int, Double>>,
+    isMonthly: Boolean,
+) {
     val producer = remember { CartesianChartModelProducer() }
     val primary = MaterialTheme.colorScheme.primary
 
@@ -617,14 +697,15 @@ private fun DailySpendingCard(dailySpending: List<Pair<Int, Double>>) {
         }
     }
 
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
+    ElevatedCard(
+        shape = RoundedCornerShape(28.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            Text(stringResource(R.string.section_daily_spending), style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = if (isMonthly) stringResource(R.string.section_daily_spending) else "Расходы по месяцам",
+                style = MaterialTheme.typography.titleMedium,
+            )
             Spacer(Modifier.height(14.dp))
             ProvideVicoTheme(
                 rememberM3VicoTheme(columnCartesianLayerColors = listOf(primary)),
@@ -649,12 +730,16 @@ private fun DailySpendingCard(dailySpending: List<Pair<Int, Double>>) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlanBudgetCard(onClick: () -> Unit) {
-    Surface(
+    ElevatedCard(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -665,15 +750,15 @@ private fun PlanBudgetCard(onClick: () -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .size(44.dp)
+                    .clip(MaterialShapes.SoftBurst.toShape())
+                    .background(MaterialTheme.colorScheme.tertiary),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_sparkle),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = MaterialTheme.colorScheme.onTertiary,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -682,25 +767,22 @@ private fun PlanBudgetCard(onClick: () -> Unit) {
                 Text(
                     text = stringResource(R.string.action_plan_budget),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = stringResource(R.string.action_plan_budget_sub),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
             Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(22.dp),
             )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun IncomesSectionCard(
     incomes: List<Income>,
@@ -711,27 +793,27 @@ private fun IncomesSectionCard(
 ) {
     val extras = ReceiptTheme.extraColors
 
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, extras.outlineSubtle),
+    OutlinedCard(
+        shape = RoundedCornerShape(28.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(top = 20.dp, bottom = 12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.section_incomes), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = Formatters.formatMoney(totalIncome, currency),
                         style = MaterialTheme.typography.titleLarge,
-                        color = extras.incomeGreen,
+                        color = extras.income,
                     )
                 }
-                FilledTonalButton(
-                    onClick = onAddIncome,
-                    shape = RoundedCornerShape(16.dp),
-                ) {
+                FilledTonalButton(onClick = onAddIncome) {
                     Text(stringResource(R.string.action_add_income_short))
                 }
             }
@@ -739,62 +821,63 @@ private fun IncomesSectionCard(
             if (incomes.isEmpty()) {
                 Text(
                     text = stringResource(R.string.empty_stats_incomes),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 16.dp, bottom = 8.dp),
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
                 )
             } else {
-                Spacer(Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (inc in incomes) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
+                Spacer(Modifier.height(8.dp))
+                incomes.forEachIndexed { idx, inc ->
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .size(40.dp)
+                                    .clip(MaterialShapes.Clover4Leaf.toShape())
+                                    .background(extras.incomeContainer),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_income),
                                     contentDescription = null,
-                                    tint = extras.incomeGreen,
+                                    tint = extras.onIncomeContainer,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = inc.note.ifBlank { stringResource(R.string.label_income) },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = Formatters.formatDate(inc.dateMillis),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        },
+                        headlineContent = {
                             Text(
-                                text = "+" + Formatters.formatMoney(inc.amountCents, currency),
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                                color = extras.incomeGreen,
+                                text = inc.note.ifBlank { stringResource(R.string.label_income) },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            IconButton(onClick = { onDeleteIncome(inc) }) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_delete),
-                                    contentDescription = stringResource(R.string.action_delete),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        },
+                        supportingContent = { Text(Formatters.formatDate(inc.dateMillis)) },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "+" + Formatters.formatMoney(inc.amountCents, currency),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = extras.income,
                                 )
+                                IconButton(onClick = { onDeleteIncome(inc) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                    )
+                                }
                             }
-                        }
+                        },
+                    )
+                    if (idx < incomes.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 72.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
                     }
                 }
             }

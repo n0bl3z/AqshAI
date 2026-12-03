@@ -32,22 +32,13 @@
     <string name="add_entry">Добавить запись</string>
     <string name="action_back">Назад</string>
 
-    <!-- Bottom sheet actions -->
-    <string name="sheet_title_add">Добавить</string>
-    <string name="sheet_subtitle_add">Выберите способ добавления чека или дохода</string>
+    <!-- FAB menu actions -->
     <string name="action_scan_receipt">Сканировать чек</string>
-    <string name="action_scan_receipt_sub">Камера и QR-код</string>
     <string name="action_pick_photo">Из галереи</string>
-    <string name="action_pick_photo_sub">Фото чека</string>
     <string name="action_paste_photo">Вставить из буфера</string>
-    <string name="action_paste_photo_sub">Скопированное фото</string>
-    <string name="action_paste_photo_ready">Фото готово</string>
     <string name="action_pick_doc">PDF / документ</string>
-    <string name="action_pick_doc_sub">PDF, текст, HTML</string>
     <string name="action_manual">Ввести вручную</string>
-    <string name="action_manual_sub">Без фото</string>
     <string name="action_add_income">Доход</string>
-    <string name="action_add_income_sub">Зарплата и прочее</string>
 
     <!-- OCR & AI pipeline -->
     <string name="recognizing_receipt">Распознаю чек…</string>

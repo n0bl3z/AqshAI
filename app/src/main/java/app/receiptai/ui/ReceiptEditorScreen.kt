@@ -34,16 +34,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -51,16 +61,18 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -518,7 +530,7 @@ class ReceiptEditorViewModel(application: Application) : AndroidViewModel(applic
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ReceiptEditorScreen(
     receiptId: Long,
@@ -578,7 +590,7 @@ fun ReceiptEditorScreen(
                     title = {
                         Text(
                             stringResource(if (receiptId > 0L) R.string.title_receipt else R.string.title_new_receipt),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                         )
                     },
                     navigationIcon = {
@@ -589,7 +601,7 @@ fun ReceiptEditorScreen(
                             },
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.action_back),
                             )
                         }
@@ -598,21 +610,20 @@ fun ReceiptEditorScreen(
                         if (receiptId > 0L) {
                             IconButton(onClick = { showDeleteConfirm = true }) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_delete),
+                                    imageVector = Icons.Rounded.Delete,
                                     contentDescription = stringResource(R.string.action_delete),
                                 )
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 )
-                HorizontalDivider(color = extras.outlineSubtle)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
-                    HorizontalDivider(color = extras.outlineSubtle)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -621,7 +632,6 @@ fun ReceiptEditorScreen(
                         Button(
                             onClick = { viewModel.savePrimary() },
                             enabled = !state.saving && state.loaded,
-                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -648,18 +658,19 @@ fun ReceiptEditorScreen(
             // Dismissible warning card for ParsedReceipt.warning
             if (state.warning.isNotBlank() && !state.warningDismissed) {
                 item(key = "warning_card") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = extras.warningBg,
-                        border = BorderStroke(1.dp, extras.warningStroke),
+                    ElevatedCard(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = extras.warningContainer,
+                            contentColor = extras.onWarningContainer,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.Top) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_warning),
+                                    imageVector = Icons.Rounded.Warning,
                                     contentDescription = null,
-                                    tint = extras.warningText,
                                     modifier = Modifier
                                         .padding(top = 2.dp)
                                         .size(20.dp),
@@ -668,7 +679,6 @@ fun ReceiptEditorScreen(
                                 Text(
                                     text = state.warning,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = extras.warningText,
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(
@@ -676,9 +686,8 @@ fun ReceiptEditorScreen(
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_close),
+                                        imageVector = Icons.Rounded.Close,
                                         contentDescription = stringResource(R.string.action_dismiss),
-                                        tint = extras.warningText,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -691,7 +700,7 @@ fun ReceiptEditorScreen(
                                 TextButton(onClick = onOpenAiSettings) {
                                     Text(
                                         stringResource(R.string.title_settings),
-                                        color = extras.warningText,
+                                        color = extras.onWarningContainer,
                                     )
                                 }
                             }
@@ -703,17 +712,20 @@ fun ReceiptEditorScreen(
             // Incoming transfer / isIncome banner
             if (state.detectedIncome) {
                 item(key = "income_banner") {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ElevatedCard(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
+                                        .size(40.dp)
+                                        .clip(MaterialShapes.Clover4Leaf.toShape())
                                         .background(MaterialTheme.colorScheme.primary),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -729,12 +741,10 @@ fun ReceiptEditorScreen(
                                     Text(
                                         stringResource(R.string.banner_income_title),
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                     Text(
                                         stringResource(R.string.banner_income_subtitle),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                 }
                             }
@@ -744,21 +754,14 @@ fun ReceiptEditorScreen(
                                     Button(
                                         onClick = { viewModel.savePrimary() },
                                         enabled = !state.saving,
-                                        shape = RoundedCornerShape(14.dp),
                                     ) {
                                         Text(stringResource(R.string.action_save_as_income))
                                     }
-                                    OutlinedButton(
-                                        onClick = { viewModel.setSaveAsIncome(false) },
-                                        shape = RoundedCornerShape(14.dp),
-                                    ) {
+                                    OutlinedButton(onClick = { viewModel.setSaveAsIncome(false) }) {
                                         Text(stringResource(R.string.action_mark_as_expense))
                                     }
                                 } else {
-                                    FilledTonalButton(
-                                        onClick = { viewModel.setSaveAsIncome(true) },
-                                        shape = RoundedCornerShape(14.dp),
-                                    ) {
+                                    FilledTonalButton(onClick = { viewModel.setSaveAsIncome(true) }) {
                                         Text(stringResource(R.string.action_mark_as_income))
                                     }
                                 }
@@ -771,10 +774,13 @@ fun ReceiptEditorScreen(
             // Duplicate banner
             if (state.isDuplicate && !state.saveAsIncome) {
                 item(key = "duplicate_banner") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = extras.dangerBg,
-                        border = BorderStroke(1.dp, extras.spentRed),
+                    OutlinedCard(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.outlinedCardColors(
+                            containerColor = extras.expenseContainer,
+                            contentColor = extras.onExpenseContainer,
+                        ),
+                        border = BorderStroke(1.dp, extras.expense),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -782,16 +788,14 @@ fun ReceiptEditorScreen(
                             modifier = Modifier.padding(14.dp),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_warning),
+                                imageVector = Icons.Rounded.Warning,
                                 contentDescription = null,
-                                tint = extras.dangerText,
                                 modifier = Modifier.size(20.dp),
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 stringResource(R.string.warning_duplicate_banner),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = extras.dangerText,
                             )
                         }
                     }
@@ -801,10 +805,9 @@ fun ReceiptEditorScreen(
             // Receipt photo (Coil AsyncImage) or PDF preview (PdfRenderer)
             if (state.isImagePreview && state.fileUri != null) {
                 item(key = "photo_preview") {
-                    Card(
+                    OutlinedCard(
                         onClick = { showFullPhoto = true },
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, extras.outlineSubtle),
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(184.dp),
@@ -835,10 +838,9 @@ fun ReceiptEditorScreen(
             } else if (state.pdfPreviewBitmap != null) {
                 item(key = "pdf_preview") {
                     val bmp = state.pdfPreviewBitmap!!
-                    Card(
+                    OutlinedCard(
                         onClick = { showFullPhoto = true },
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, extras.outlineSubtle),
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(184.dp),
@@ -870,10 +872,8 @@ fun ReceiptEditorScreen(
 
             // Core fields card
             item(key = "core_fields") {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, extras.outlineSubtle),
+                ElevatedCard(
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -902,7 +902,7 @@ fun ReceiptEditorScreen(
                                     .height(56.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_calendar),
+                                    imageVector = Icons.Rounded.DateRange,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -932,18 +932,15 @@ fun ReceiptEditorScreen(
                         if (!state.saveAsIncome) {
                             val sum = viewModel.currentItemsSum(state.items)
                             val cur = state.currency.ifBlank { Formatters.defaultCurrency(context) }
-                            Surface(
+                            AssistChip(
                                 onClick = { viewModel.copyItemsSumToTotal() },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.label_items_sum, Formatters.formatMoney(sum, cur)),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
+                                label = {
+                                    Text(
+                                        text = stringResource(R.string.label_items_sum, Formatters.formatMoney(sum, cur)),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    )
+                                },
+                            )
                         }
                     }
                 }
@@ -975,12 +972,11 @@ fun ReceiptEditorScreen(
                 item(key = "add_item_btn") {
                     FilledTonalButton(
                         onClick = { viewModel.addItem() },
-                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                         Text(stringResource(R.string.action_add_item))
                     }
@@ -995,8 +991,8 @@ fun ReceiptEditorScreen(
                         label = "raw_chevron",
                     )
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column {
@@ -1020,7 +1016,7 @@ fun ReceiptEditorScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_expand_more),
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
@@ -1034,7 +1030,7 @@ fun ReceiptEditorScreen(
                                         .fillMaxWidth()
                                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                                 ) {
-                                    HorizontalDivider(color = extras.outlineSubtle)
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     Spacer(Modifier.height(12.dp))
                                     SelectionContainer {
                                         Text(
@@ -1161,7 +1157,7 @@ fun ReceiptEditorScreen(
                         viewModel.deleteExistingReceipt()
                     },
                 ) {
-                    Text(stringResource(R.string.action_delete), color = extras.spentRed)
+                    Text(stringResource(R.string.action_delete), color = extras.expense)
                 }
             },
         )
@@ -1217,10 +1213,8 @@ private fun EditableItemCard(
 ) {
     var catExpanded by remember { mutableStateOf(false) }
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
+    OutlinedCard(
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1239,9 +1233,8 @@ private fun EditableItemCard(
                 )
                 IconButton(onClick = onRemove) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_delete),
+                        imageVector = Icons.Rounded.Delete,
                         contentDescription = stringResource(R.string.action_remove_item),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

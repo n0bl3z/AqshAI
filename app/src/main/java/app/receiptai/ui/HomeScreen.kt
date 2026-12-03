@@ -5,9 +5,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,26 +20,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -143,6 +153,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(
     selectedMonth: YearMonth,
@@ -154,123 +165,134 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     LaunchedEffect(selectedMonth, dataVersion) {
         viewModel.refresh(selectedMonth)
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item(key = "month_pill") {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                MonthSwitcherPill(
-                    month = selectedMonth,
-                    onPrev = { onShiftMonth(-1) },
-                    onNext = { onShiftMonth(1) },
-                )
-            }
-        }
-
-        item(key = "balance_hero") {
-            BalanceHeroCard(
-                incomeCents = state.incomeCents,
-                spentCents = state.spentCents,
-                currency = state.currency,
-            )
-        }
-
-        if (state.insights.isNotEmpty()) {
-            item(key = "ai_insights") {
-                AiInsightCard(
-                    text = state.insights,
-                    onClick = onOpenChat,
-                )
-            }
-        }
-
-        if (state.rows.isEmpty()) {
-            item(key = "empty_state") {
-                HomeEmptyState(onScanFirst = onScanFirst)
-            }
-        } else {
-            item(key = "receipts_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.section_recent_receipts),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            MediumTopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                actions = {
+                    MonthStepperActions(
+                        month = selectedMonth,
+                        onPrev = { onShiftMonth(-1) },
+                        onNext = { onShiftMonth(1) },
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                    ) {
-                        Text(
-                            text = state.rows.size.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        )
-                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "balance_hero") {
+                BalanceHeroCard(
+                    incomeCents = state.incomeCents,
+                    spentCents = state.spentCents,
+                    currency = state.currency,
+                )
+            }
+
+            if (state.insights.isNotEmpty()) {
+                item(key = "ai_insights") {
+                    AiInsightCard(
+                        text = state.insights,
+                        onClick = onOpenChat,
+                    )
                 }
             }
 
-            items(state.rows, key = { it.receipt.id }) { row ->
-                ReceiptListCard(
-                    row = row,
-                    onClick = { onOpenReceipt(row.receipt.id) },
-                )
+            if (state.rows.isEmpty()) {
+                item(key = "empty_state") {
+                    HomeEmptyState(onScanFirst = onScanFirst)
+                }
+            } else {
+                item(key = "receipts_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.section_recent_receipts),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = state.rows.size.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+
+                item(key = "receipts_list_card") {
+                    OutlinedCard(
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            state.rows.forEachIndexed { index, row ->
+                                ReceiptListRow(
+                                    row = row,
+                                    onClick = { onOpenReceipt(row.receipt.id) },
+                                )
+                                if (index < state.rows.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 72.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-fun MonthSwitcherPill(
+fun MonthStepperActions(
     month: YearMonth,
     onPrev: () -> Unit,
     onNext: () -> Unit,
 ) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        ) {
-            IconButton(onClick = onPrev) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron_left),
-                    contentDescription = stringResource(R.string.prev_month),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            Text(
-                text = Formatters.monthTitle(month),
-                style = MaterialTheme.typography.titleSmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .widthIn(min = 128.dp)
-                    .padding(horizontal = 4.dp),
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onPrev) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = stringResource(R.string.prev_month),
             )
-            IconButton(onClick = onNext) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron_right),
-                    contentDescription = stringResource(R.string.next_month),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        }
+        Text(
+            text = Formatters.monthTitle(month),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(onClick = onNext) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = stringResource(R.string.next_month),
+            )
         }
     }
 }
@@ -284,16 +306,14 @@ private fun BalanceHeroCard(
     val balance = incomeCents - spentCents
     val extras = ReceiptTheme.extraColors
 
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, extras.outlineSubtle),
+    ElevatedCard(
+        shape = RoundedCornerShape(28.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
                 text = stringResource(R.string.label_balance),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(4.dp))
@@ -304,8 +324,8 @@ private fun BalanceHeroCard(
             ) { text ->
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.displaySmall,
-                    color = if (balance < 0L) extras.spentRed else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.displayLarge,
+                    color = if (balance < 0L) extras.expense else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -315,17 +335,17 @@ private fun BalanceHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                MetricBox(
+                MetricTile(
                     label = stringResource(R.string.label_income),
                     amount = Formatters.formatMoney(incomeCents, currency),
-                    dotColor = extras.incomeGreen,
-                    amountColor = extras.incomeGreen,
+                    dotColor = extras.income,
+                    amountColor = extras.income,
                     modifier = Modifier.weight(1f),
                 )
-                MetricBox(
+                MetricTile(
                     label = stringResource(R.string.label_spent),
                     amount = Formatters.formatMoney(spentCents, currency),
-                    dotColor = extras.spentRed,
+                    dotColor = extras.expense,
                     amountColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
@@ -335,7 +355,7 @@ private fun BalanceHeroCard(
 }
 
 @Composable
-private fun MetricBox(
+private fun MetricTile(
     label: String,
     amount: String,
     dotColor: Color,
@@ -343,8 +363,8 @@ private fun MetricBox(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -374,23 +394,27 @@ private fun MetricBox(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AiInsightCard(
     text: String,
     onClick: () -> Unit,
 ) {
-    Surface(
+    ElevatedCard(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
+                        .size(32.dp)
+                        .clip(MaterialShapes.SoftBurst.toShape())
                         .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -405,26 +429,17 @@ private fun AiInsightCard(
                 Text(
                     text = stringResource(R.string.label_insights),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = stringResource(R.string.label_ask_ai_short),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron_right),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(18.dp),
+                AssistChip(
+                    onClick = onClick,
+                    label = { Text(stringResource(R.string.label_ask_ai_short)) },
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
     }
@@ -452,14 +467,13 @@ private fun HomeEmptyState(onScanFirst: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Text(
             text = stringResource(R.string.empty_receipts_subtitle),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
         Button(
             onClick = onScanFirst,
-            shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
         ) {
             Icon(painterResource(R.drawable.ic_camera), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -469,8 +483,9 @@ private fun HomeEmptyState(onScanFirst: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ReceiptListCard(
+private fun ReceiptListRow(
     row: ReceiptRow,
     onClick: () -> Unit,
 ) {
@@ -479,26 +494,18 @@ private fun ReceiptListCard(
     val merchant = r.merchant.ifBlank { stringResource(R.string.untitled_merchant) }
     val rawCatColor = row.topCategory?.color ?: MaterialTheme.colorScheme.primary.toArgb()
     val readableTint = Formatters.readableCategoryColor(rawCatColor, dark)
-    val softBg = Color(rawCatColor).copy(alpha = if (dark) 0.22f else 0.14f)
+    val softBg = Color(rawCatColor).copy(alpha = if (dark) 0.24f else 0.15f)
     val isTransfer = Formatters.isTransferCategory(row.topCategory?.name)
+    val avatarShape = if (isTransfer) MaterialShapes.Clover4Leaf.toShape() else MaterialShapes.Cookie9Sided.toShape()
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
+                    .clip(avatarShape)
                     .background(softBg),
                 contentAlignment = Alignment.Center,
             ) {
@@ -517,47 +524,45 @@ private fun ReceiptListCard(
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+        },
+        headlineContent = {
+            Text(
+                text = merchant,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    text = merchant,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = Formatters.formatShortDate(r.dateMillis),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = Formatters.formatShortDate(r.dateMillis),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    row.topCategory?.name?.takeIf { it.isNotBlank() }?.let { catName ->
-                        Surface(
-                            shape = CircleShape,
-                            color = softBg,
-                        ) {
-                            Text(
-                                text = catName,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = readableTint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+                row.topCategory?.name?.takeIf { it.isNotBlank() }?.let { catName ->
+                    Surface(shape = CircleShape, color = softBg) {
+                        Text(
+                            text = catName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = readableTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+        },
+        trailingContent = {
             Text(
                 text = Formatters.formatMoney(r.totalCents, r.currency),
                 style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-        }
-    }
+        },
+    )
 }

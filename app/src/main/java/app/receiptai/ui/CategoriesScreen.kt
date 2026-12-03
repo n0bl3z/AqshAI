@@ -2,7 +2,6 @@ package app.receiptai.ui
 
 import android.app.Application
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,29 +13,38 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumTopAppBar
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -167,7 +177,7 @@ class CategoriesViewModel(application: Application) : AndroidViewModel(applicati
     fun consumeToast() = _state.update { it.copy(toastMessage = null) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CategoriesScreen(
     onBack: () -> Unit,
@@ -177,7 +187,7 @@ fun CategoriesScreen(
     val context = LocalContext.current
     val otherName = stringResource(R.string.default_category_other)
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val extras = ReceiptTheme.extraColors
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -196,23 +206,21 @@ fun CategoriesScreen(
     }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.title_categories), style = MaterialTheme.typography.titleMedium) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
-                                contentDescription = stringResource(R.string.action_back),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                )
-                HorizontalDivider(color = extras.outlineSubtle)
-            }
+            MediumTopAppBar(
+                title = { Text(stringResource(R.string.title_categories)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -220,9 +228,7 @@ fun CategoriesScreen(
                     editingCategory = null
                     showEditDialog = true
                 },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                 text = { Text(stringResource(R.string.action_add_category)) },
             )
         },
@@ -236,7 +242,7 @@ fun CategoriesScreen(
             ) {
                 Text(
                     stringResource(R.string.empty_categories),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -245,25 +251,39 @@ fun CategoriesScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             ) {
-                items(state.rows, key = { it.category.id }) { row ->
-                    CategoryListItem(
-                        row = row,
-                        currency = state.currency,
-                        onEdit = {
-                            editingCategory = row.category
-                            showEditDialog = true
-                        },
-                        onDelete = {
-                            if (row.category.name.equals(otherName, ignoreCase = true)) {
-                                Toast.makeText(context, R.string.toast_cannot_delete_other, Toast.LENGTH_SHORT).show()
-                            } else {
-                                deletingCategory = row.category
+                item(key = "categories_card") {
+                    OutlinedCard(
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            state.rows.forEachIndexed { idx, row ->
+                                CategoryListRow(
+                                    row = row,
+                                    currency = state.currency,
+                                    onEdit = {
+                                        editingCategory = row.category
+                                        showEditDialog = true
+                                    },
+                                    onDelete = {
+                                        if (row.category.name.equals(otherName, ignoreCase = true)) {
+                                            Toast.makeText(context, R.string.toast_cannot_delete_other, Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            deletingCategory = row.category
+                                        }
+                                    },
+                                )
+                                if (idx < state.rows.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 72.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                }
                             }
-                        },
-                    )
+                        }
+                    }
                 }
             }
         }
@@ -301,15 +321,16 @@ fun CategoriesScreen(
                         viewModel.deleteCategory(cat, onDataChanged)
                     },
                 ) {
-                    Text(stringResource(R.string.action_delete), color = extras.spentRed)
+                    Text(stringResource(R.string.action_delete), color = ReceiptTheme.extraColors.expense)
                 }
             },
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CategoryListItem(
+private fun CategoryListRow(
     row: CategoryRow,
     currency: String,
     onEdit: () -> Unit,
@@ -317,89 +338,77 @@ private fun CategoryListItem(
 ) {
     val cat = row.category
     val isTransfer = Formatters.isTransferCategory(cat.name)
+    val shape = if (isTransfer) MaterialShapes.Clover4Leaf.toShape() else MaterialShapes.Cookie6Sided.toShape()
 
-    Surface(
-        onClick = onEdit,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ReceiptTheme.extraColors.outlineSubtle),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, top = 12.dp, end = 6.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (isTransfer) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(cat.color).copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onEdit),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(shape)
+                    .background(Color(cat.color).copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isTransfer) {
                     Icon(
                         painter = painterResource(R.drawable.ic_transfer),
                         contentDescription = null,
                         tint = Color(cat.color),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(Color(cat.color)),
                     )
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Color(cat.color)),
-                )
             }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = cat.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (cat.auto) {
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.label_auto_badge),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+        },
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = cat.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (cat.auto) {
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.label_auto_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
                     }
                 }
-                Spacer(Modifier.height(3.dp))
-                val limitStr = if (cat.limitCents > 0L) {
-                    stringResource(R.string.label_limit_value, Formatters.formatMoney(cat.limitCents, currency))
-                } else {
-                    stringResource(R.string.label_no_limit)
-                }
-                val countStr = stringResource(R.string.label_items_count, row.itemCount)
-                Text(
-                    text = "$limitStr · $countStr",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
+        },
+        supportingContent = {
+            val limitStr = if (cat.limitCents > 0L) {
+                stringResource(R.string.label_limit_value, Formatters.formatMoney(cat.limitCents, currency))
+            } else {
+                stringResource(R.string.label_no_limit)
+            }
+            val countStr = stringResource(R.string.label_items_count, row.itemCount)
+            Text("$limitStr · $countStr")
+        },
+        trailingContent = {
             IconButton(onClick = onDelete) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_delete),
+                    imageVector = Icons.Rounded.Delete,
                     contentDescription = stringResource(R.string.action_delete),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
@@ -459,27 +468,42 @@ private fun CategoryEditDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val colors = Formatters.CATEGORY_COLORS
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     for (rowStart in listOf(0, 6)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             for (i in rowStart until minOf(rowStart + 6, colors.size)) {
                                 val c = colors[i]
                                 val selected = c == selectedColor
+                                val swatchColor = Color(c)
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
-                                        .scale(if (selected) 1.15f else 1f)
+                                        .scale(if (selected) 1.12f else 1f)
                                         .clip(CircleShape)
-                                        .background(Color(c))
+                                        .background(swatchColor)
                                         .then(
                                             if (selected) {
-                                                Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                                Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                                             } else {
                                                 Modifier
                                             },
                                         )
                                         .clickable { selectedColor = c },
-                                )
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = if (swatchColor.luminance() > 0.5f) Color.Black else Color.White,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
