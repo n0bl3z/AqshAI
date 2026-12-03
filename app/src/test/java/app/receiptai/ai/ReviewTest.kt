@@ -65,7 +65,8 @@ class ReviewTest {
     fun apiFailuresGiveReadableReasons() {
         assertEquals("сервер не ответил вовремя", apiErrorText(java.net.SocketTimeoutException("Read timed out")))
         assertEquals("нет связи с сервером", apiErrorText(java.net.UnknownHostException("api.openai.com")))
-        assertEquals("неверный API-ключ (401)", apiErrorText(java.io.IOException("неверный API-ключ (401)")))
+        assertEquals("неверный API-ключ (401)", apiErrorText(apiStatusError(401)))
+        assertEquals("ошибка связи с API", apiErrorText(java.io.IOException("unexpected request details")))
     }
 
     @Test

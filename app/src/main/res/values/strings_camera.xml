@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="camera_hint">Поместите чек в рамку</string>
+    <string name="camera_close">Закрыть камеру</string>
+    <string name="camera_cancel">Отмена</string>
+    <string name="camera_take_photo">Сфотографировать чек</string>
+    <string name="camera_flash_off">Выкл.</string>
+    <string name="camera_flash_on">Вкл.</string>
+    <string name="camera_flash_auto">Авто</string>
+    <string name="camera_flash_state">Вспышка: %1$s</string>
+    <string name="camera_retake">Переснять</string>
+    <string name="camera_use">Использовать</string>
+    <string name="camera_photo_preview">Фото чека</string>
+    <string name="camera_permission_title">Доступ к камере</string>
+    <string name="camera_permission_rationale">Разрешите доступ к камере, чтобы фотографировать чеки в приложении.</string>
+    <string name="camera_permission_settings">Чтобы фотографировать чеки, разрешите доступ к камере в настройках приложения.</string>
+    <string name="camera_allow">Разрешить</string>
+    <string name="camera_open_settings">Открыть настройки</string>
+    <string name="camera_unavailable">Камера недоступна</string>
+    <string name="camera_capture_failed">Не удалось сохранить или открыть фото. Попробуйте ещё раз.</string>
+</resources>

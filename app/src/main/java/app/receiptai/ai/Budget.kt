@@ -69,32 +69,32 @@ internal data class PeriodReport(
     val income: Long,
     val merchants: List<MerchantSum>,
 ) {
-    fun localInsights(): String {
+    fun localInsights(formatMoney: (Long) -> String = ::money): String {
         val overLimits = categories.filter { it.limitCents > 0 && it.sumCents > it.limitCents }
         val top = categories.maxByOrNull(CategorySum::sumCents)?.takeIf { it.sumCents > 0 }
         val categorized = categories.sumOf { it.sumCents.toDouble() }
         return listOfNotNull(
             if (overLimits.isEmpty()) "Превышений установленных лимитов нет."
-            else "Сверх лимита: " + overLimits.take(3).joinToString(", ") { "${it.name} (+${money(it.sumCents - it.limitCents)})" } + ".",
+            else "Сверх лимита: " + overLimits.take(3).joinToString(", ") { "${it.name} (+${formatMoney(it.sumCents - it.limitCents)})" } + ".",
             if (top == null || categorized <= 0) "За период нет расходов по категориям."
             else "Больше всего потрачено на «${top.name}» — ${percent(top.sumCents.toDouble() / categorized)} расходов по категориям.",
             when {
-                previousSpent <= 0 && spent > 0 -> "В предыдущем периоде расходов не было. За этот период потрачено ${money(spent)}."
+                previousSpent <= 0 && spent > 0 -> "В предыдущем периоде расходов не было. За этот период потрачено ${formatMoney(spent)}."
                 previousSpent <= 0 -> "В обоих периодах нет расходов."
                 spent == previousSpent -> "Расходы на уровне предыдущего периода."
                 spent > previousSpent -> "Расходы выросли на ${percent(spent.toDouble() / previousSpent - 1)} к предыдущему периоду."
                 else -> "Расходы снизились на ${percent(1 - spent.toDouble() / previousSpent)} к предыдущему периоду."
             },
-            merchantInsight(),
-            if (spent > income) "Расходы выше учтённых доходов на ${money(spent - income)}." else null,
+            merchantInsight(formatMoney),
+            if (spent > income) "Расходы выше учтённых доходов на ${formatMoney(spent - income)}." else null,
         ).joinToString("\n")
     }
 
-    fun merchantInsight(): String? = merchants.takeIf { it.isNotEmpty() }?.joinToString(
+    fun merchantInsight(formatMoney: (Long) -> String = ::money): String? = merchants.takeIf { it.isNotEmpty() }?.joinToString(
         separator = ", ",
         prefix = "Больше всего потрачено в магазинах: ",
         postfix = ".",
-    ) { "${it.merchant} (${money(it.sumCents)})" }
+    ) { "${it.merchant} (${formatMoney(it.sumCents)})" }
 }
 
 private fun money(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString().replace('.', ',')

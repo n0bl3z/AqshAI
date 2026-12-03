@@ -74,6 +74,8 @@ data class LearnedToken(val category: String, val token: String, val correction:
 
 data class MerchantSum(val merchant: String, val sumCents: Long)
 
+data class ReceiptSummary(val merchant: String, val dateMillis: Long, val totalCents: Long)
+
 /** One line of the AI chat history. */
 @Entity(tableName = "chat")
 data class ChatMessage(
@@ -136,6 +138,10 @@ interface ReceiptDao {
     @Insert suspend fun insert(m: ChatMessage): Long
     @Query("SELECT * FROM chat ORDER BY id") suspend fun chat(): List<ChatMessage>
     @Query("DELETE FROM chat") suspend fun clearChat()
+    @Query("SELECT * FROM chat ORDER BY id DESC LIMIT 10")
+    suspend fun recentChat(): List<ChatMessage>
+    @Query("SELECT merchant, dateMillis, totalCents FROM receipt ORDER BY dateMillis DESC, id DESC LIMIT 5")
+    suspend fun recentReceiptSummaries(): List<ReceiptSummary>
 
     @Query("SELECT * FROM learned_token ORDER BY category, token")
     suspend fun learnedTokens(): List<LearnedToken>
