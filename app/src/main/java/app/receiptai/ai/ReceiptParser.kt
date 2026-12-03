@@ -1,0 +1,211 @@
+package app.receiptai.ai
+
+import app.receiptai.core.ParsedReceipt
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.net.URLDecoder
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+private const val DIGIT = "[0-9OoОо]"
+private const val INTEGER = "(?:$DIGIT{1,3}(?: $DIGIT{3})+|$DIGIT+)"
+private const val AMOUNT = "$INTEGER(?:\\s*[.,]\\s*$DIGIT{1,2})?"
+private const val DECIMAL_AMOUNT = "$INTEGER\\s*[.,]\\s*$DIGIT{1,2}"
+private const val CURRENCY = "(?:₸|₽|KZT|RUB|тенге|тг\\.?|руб\\.?)"
+
+private val totalLine = Regex(
+    "^(?:ИТОГО(?:\\s+К\\s+ОПЛАТЕ)?|ИТОГ|К\\s+ОПЛАТЕ|TOTAL(?:\\s+DUE)?|БАРЛЫҒЫ|ЖИЫНЫ)(?=\\s|[:=]|$)[\\s:=]*(.*)$",
+    RegexOption.IGNORE_CASE,
+)
+private val amountOnly = Regex("^($AMOUNT)\\s*$CURRENCY?$", RegexOption.IGNORE_CASE)
+private val merchantLine = Regex("\\b(?:ТОО|ИП|ООО|АО|LLP)\\b", RegexOption.IGNORE_CASE)
+private val serviceLine = Regex(
+    """^(?:(?:НДС|ФН|ФД|ФПД?|РНМ|ЗНМ|РН|БИН|ИНН|КПП|ККТ|РНККТ|ККМ|ОФД|ФИО)\b|""" +
+        """(?:Кассир|Касса|Смена|Сдача|Оплата|Наличными|Наличные|Картой|Безналичными|Безналичные|""" +
+        """Фискальный|Документ|Регистрационный|Заводской|Адрес|Телефон|Сайт|Дата|Время|Спасибо|""" +
+        """Скидка|Подытог|Подытоговая|Subtotal|Tax|Cashier|Cash|Change|Payment|Receipt|VAT|""" +
+        """Тауар|Кассирі|Қолма-қол|ҚҚС|Төлем)\b|(?:Кассовый\s+чек|Чек|Покупка|Приход|Возврат)\b|""" +
+        """(?:Наименование|Наим\.)\s+(?:товара|позиции|количество|цена)|https?://|www\.)""",
+    RegexOption.IGNORE_CASE,
+)
+private val domainLine = Regex("""^\S+\.(?:ru|рф|kz|com|net|org)(?:[/?:#]\S*)?$""", RegexOption.IGNORE_CASE)
+private val lineNumber = Regex("""^\d{1,3}[.)]\s+""")
+private val labelPrefix = Regex("""^[#*|•:;_!~=\s]+""")
+private val ocrSpaces = Regex("""[\p{Zs}\t]+""")
+private val hasLetter = Regex("""\p{L}""")
+private val realDigit = Regex("[0-9]")
+private val quantity = "$DIGIT+(?:\\s*[.,]\\s*$DIGIT{1,6})?"
+private val multiplication = Regex(
+    "^(?:(.+?)\\s+)?($quantity)\\s*(?:шт\\.?\\s*|кг\\s*)?[xх×*]\\s*($AMOUNT)\\s*(?:$CURRENCY\\s*)?" +
+        "(?:[=]\\s*($AMOUNT)|\\s+($AMOUNT))?\\s*$CURRENCY?$",
+    RegexOption.IGNORE_CASE,
+)
+private val quantityPriceSum = Regex(
+    "^(?:([\\p{L}].*?)\\s+)?($quantity)\\s+(?:шт\\.?\\s+|кг\\s+)?($DECIMAL_AMOUNT)\\s*(?:=\\s*|\\s+)($AMOUNT)\\s*$CURRENCY?$",
+    RegexOption.IGNORE_CASE,
+)
+private val namedPrice = Regex(
+    "^(.+?)\\s+($DECIMAL_AMOUNT|$INTEGER(?=\\s*$CURRENCY))\\s*$CURRENCY?$",
+    RegexOption.IGNORE_CASE,
+)
+private val printedDate = Regex(
+    """(?<!\d)(?:\d{2}\.\d{2}\.(?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2})(?:[ T]+\d{2}:\d{2}(?::\d{2})?)?(?!\d)""",
+)
+private val receiptDates = mapOf(
+    Regex("""\d{2}\.\d{2}\.\d{2}""") to "dd.MM.yy",
+    Regex("""\d{2}\.\d{2}\.\d{4}""") to "dd.MM.yyyy",
+    Regex("""\d{8}T\d{4}""") to "yyyyMMdd'T'HHmm",
+    Regex("""\d{8}T\d{6}""") to "yyyyMMdd'T'HHmmss",
+    Regex("""\d{4}-\d{2}-\d{2}""") to "yyyy-MM-dd",
+)
+
+internal fun ocrNumber(text: String): BigDecimal? {
+    if (!realDigit.containsMatchIn(text) && text.length < 2) return null
+    return text.replace(ocrSpaces, "").replace(',', '.')
+        .replace(Regex("[OoОо]"), "0").toBigDecimalOrNull()
+}
+
+internal fun BigDecimal.toCents(): Long? = try {
+    if (signum() < 0 || this > maxMoney) null
+    else if (this < halfCent) 0L
+    else movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+} catch (_: ArithmeticException) {
+    null
+}
+
+private val maxMoney = BigDecimal.valueOf(Long.MAX_VALUE, 2)
+private val halfCent = BigDecimal("0.005")
+
+internal fun parseReceiptDate(input: String): Long? {
+    val text = input.trim().replace(Regex("""[ T]+(?=\d{2}:)"""), "T")
+    val day = text.substringBefore('T')
+    val time = text.substringAfter('T', "")
+    val pattern = receiptDates.entries.firstOrNull { it.key.matches(text) }?.value
+        ?: receiptDates.entries.firstOrNull { it.key.matches(day) }?.value?.let { datePattern ->
+            val clock = when {
+                time.matches(Regex("""\d{2}:\d{2}""")) -> "HH:mm"
+                time.matches(Regex("""\d{2}:\d{2}:\d{2}""")) -> "HH:mm:ss"
+                time.matches(Regex("""\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})""")) ->
+                    "HH:mm:ss" + (if ('.' in time) ".SSS" else "") + "Z"
+                else -> return null
+            }
+            "$datePattern'T'$clock"
+        } ?: return null
+    val normalized = if (pattern.endsWith('Z')) {
+        text.replace(Regex("""\.(\d{1,3})(?=Z|[+-])""")) { "." + it.groupValues[1].padEnd(3, '0') }
+            .replace(Regex("""([+-]\d{2}):(\d{2})$"""), "$1$2")
+            .replace(Regex("Z$"), "+0000")
+    } else text
+    val format = SimpleDateFormat(pattern, Locale.ROOT).apply { isLenient = false }
+    val position = ParsePosition(0)
+    return format.parse(normalized, position)?.time?.takeIf { position.index == normalized.length && it > 0 }
+}
+
+internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
+    val lines = rawText.lineSequence().map { it.replace(ocrSpaces, " ").trim() }.filter(String::isNotEmpty).toList()
+    val hasCurrency = { pattern: String -> Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(rawText) }
+    val result = ParsedReceipt(rawText = rawText, currency = when {
+        hasCurrency("""₸|\b(KZT|тенге|тг)\b""") -> "KZT"
+        hasCurrency("""₽|\b(RUB|руб)\b""") -> "RUB"
+        else -> ""
+    })
+    val merchantIndex = lines.indexOfFirst {
+        merchantLine.containsMatchIn(it) && !isService(it.trimStart('|', '*', ' '))
+    }
+    var pendingName: String? = null
+    var pendingTotal = false
+    var fiscalTotal: Long? = null
+    var qrTotal: Long? = null
+    var qrDate: Long? = null
+
+    for ((index, rawLine) in lines.withIndex()) {
+        if (rawLine.startsWith("QR:", ignoreCase = true)) {
+            val params = fiscalParams(rawLine.substringAfter(':'))
+            qrTotal = params.firstValue("s", "sum", "total", "amount")?.let(::ocrNumber)?.toCents() ?: qrTotal
+            qrDate = params.firstValue("t", "date", "datetime", "receiptdate")?.let(::parseReceiptDate) ?: qrDate
+            continue
+        }
+        val line = labelPrefix.replaceFirst(rawLine, "").trimEnd('|', '*', ' ')
+        val date = printedDate.find(line)?.value?.let(::parseReceiptDate)
+        if (date != null && result.dateMillis == 0L) result.dateMillis = date
+        val total = totalLine.matchEntire(line)
+        if (total != null) {
+            fiscalTotal = amountOnly.matchEntire(total.groupValues[1])?.groupValues?.get(1)
+                ?.let(::ocrNumber)?.toCents() ?: fiscalTotal
+            pendingTotal = total.groupValues[1].isBlank()
+            pendingName = null
+            continue
+        }
+        if (pendingTotal) {
+            val value = amountOnly.matchEntire(line)?.groupValues?.get(1)?.let(::ocrNumber)?.toCents()
+            pendingTotal = false
+            if (value != null) {
+                fiscalTotal = value
+                continue
+            }
+        }
+        if (index == merchantIndex) {
+            result.merchant = line
+            pendingName = null
+            continue
+        }
+        if (isService(line) || date != null) {
+            pendingName = null
+            continue
+        }
+        val itemLine = lineNumber.replaceFirst(line, "")
+        val item = parseItem(itemLine, pendingName)
+        if (item != null) {
+            result.items.add(item)
+            pendingName = null
+        } else if (hasLetter.containsMatchIn(itemLine) && ocrNumber(itemLine) == null) {
+            if (merchantIndex == -1 && result.merchant.isEmpty()) result.merchant = itemLine
+            pendingName = itemLine
+        } else {
+            pendingName = null
+        }
+    }
+    result.dateMillis = qrDate ?: result.dateMillis
+    result.totalCents = qrTotal ?: fiscalTotal ?: result.itemsSum()
+    if (result.items.isEmpty() && (qrTotal != null || fiscalTotal != null)) {
+        result.items.add(ParsedReceipt.Item(result.merchant.ifBlank { "Покупка" }, sumCents = result.totalCents))
+    }
+    return result
+}
+
+private fun isService(line: String): Boolean =
+    serviceLine.containsMatchIn(line) || domainLine.matches(line) || line.startsWith("QR:", ignoreCase = true)
+
+private fun parseItem(line: String, pendingName: String?): ParsedReceipt.Item? {
+    val row = multiplication.matchEntire(line) ?: quantityPriceSum.matchEntire(line)
+    if (row != null) {
+        val name = row.groupValues[1].ifBlank { pendingName.orEmpty() }.takeIf(String::isNotBlank) ?: return null
+        val qty = ocrNumber(row.groupValues[2]) ?: return null
+        val price = ocrNumber(row.groupValues[3]) ?: return null
+        val printedSum = row.groupValues.drop(4).firstOrNull(String::isNotBlank)
+        val sum = if (printedSum == null) qty * price else ocrNumber(printedSum) ?: return null
+        val cents = sum.toCents() ?: return null
+        return ParsedReceipt.Item(name, qty.toDouble().takeIf { it.isFinite() && it > 0 } ?: 1.0, cents)
+    }
+    val named = namedPrice.matchEntire(line)
+    val name = named?.groupValues?.get(1) ?: pendingName ?: return null
+    if (!hasLetter.containsMatchIn(name) || ocrNumber(name) != null) return null
+    val amount = named?.groupValues?.get(2) ?: amountOnly.matchEntire(line)?.groupValues?.get(1) ?: return null
+    val cents = ocrNumber(amount)?.toCents() ?: return null
+    return ParsedReceipt.Item(name, sumCents = cents)
+}
+
+private fun fiscalParams(payload: String): Map<String, String> =
+    payload.substringAfter('?').substringBefore('#').split('&', ';').mapNotNull { pair ->
+        val parts = pair.trim().split('=', limit = 2)
+        if (parts.size != 2) return@mapNotNull null
+        try {
+            parts[0].lowercase(Locale.ROOT) to URLDecoder.decode(parts[1], "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }.toMap()
+
+private fun Map<String, String>.firstValue(vararg keys: String): String? =
+    keys.firstNotNullOfOrNull { get(it) }
