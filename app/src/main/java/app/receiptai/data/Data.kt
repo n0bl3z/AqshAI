@@ -1,8 +1,18 @@
 package app.receiptai.data
 
 import android.content.Context
+import android.graphics.Color
 import androidx.room.*
+import app.receiptai.ai.Categorizer
+import app.receiptai.ai.TokenEvidence
+import app.receiptai.ai.words
 import app.receiptai.core.ParsedReceipt
+import app.receiptai.core.Prefs
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // CONTRACT: DB schema. Money in minor units. Owner: data/ai worker (may ADD fields/entities/queries, not rename).
 
@@ -58,6 +68,11 @@ data class Income(
     val note: String = "",
 )
 
+@Entity(tableName = "learned_token", primaryKeys = ["category", "token", "correction"])
+data class LearnedToken(val category: String, val token: String, val correction: Boolean, val count: Long = 1)
+
+data class MerchantSum(val merchant: String, val sumCents: Long)
+
 /** Row of a "spent per category" report. Not a table. */
 data class CategorySum(val categoryId: Long, val name: String, val color: Int, val limitCents: Long, val sumCents: Long)
 
@@ -75,7 +90,7 @@ interface ReceiptDao {
     @Insert suspend fun insertItems(items: List<Item>)
     @Update suspend fun update(i: Item)
     @Query("DELETE FROM item WHERE receiptId = :receiptId") suspend fun deleteItems(receiptId: Long)
-    @Query("SELECT * FROM item WHERE receiptId = :receiptId") suspend fun items(receiptId: Long): List<Item>
+    @Query("SELECT * FROM item WHERE receiptId = :receiptId ORDER BY id") suspend fun items(receiptId: Long): List<Item>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(c: Category): Long
     @Update suspend fun update(c: Category)
@@ -100,9 +115,25 @@ interface ReceiptDao {
     suspend fun incomeSum(from: Long, to: Long): Long
     @Query("SELECT COALESCE(SUM(totalCents), 0) FROM receipt WHERE dateMillis >= :from AND dateMillis < :to")
     suspend fun spentSum(from: Long, to: Long): Long
+
+    @Query(
+        "SELECT TRIM(merchant) AS merchant, SUM(totalCents) AS sumCents FROM receipt " +
+            "WHERE dateMillis >= :from AND dateMillis < :to AND TRIM(merchant) != '' " +
+            "GROUP BY TRIM(merchant) COLLATE NOCASE ORDER BY sumCents DESC, merchant LIMIT 3"
+    )
+    suspend fun topMerchants(from: Long, to: Long): List<MerchantSum>
+
+    @Query("SELECT * FROM learned_token ORDER BY category, token")
+    suspend fun learnedTokens(): List<LearnedToken>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertToken(token: LearnedToken): Long
+
+    @Query("UPDATE learned_token SET count = count + 1 WHERE category = :category AND token = :token AND correction = :correction")
+    suspend fun incrementToken(category: String, token: String, correction: Boolean): Int
 }
 
-@Database(entities = [Category::class, Receipt::class, Item::class, Income::class], version = 1, exportSchema = false)
+@Database(entities = [Category::class, Receipt::class, Item::class, Income::class, LearnedToken::class], version = 1, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ReceiptDao
 
@@ -114,18 +145,133 @@ abstract class AppDatabase : RoomDatabase() {
     }
 }
 
-/** CONTRACT (stub, implemented by the data/ai worker). */
 object Repo {
     /** Creates missing categories by name (auto=true, generated color), stores receipt+items with a fingerprint,
      *  teaches the local categorizer. Returns the new receipt id. */
-    suspend fun saveReceipt(c: Context, r: ParsedReceipt, source: String, fileUri: String?): Long = TODO("data worker")
+    suspend fun saveReceipt(c: Context, r: ParsedReceipt, source: String, fileUri: String?): Long =
+        withContext(Dispatchers.IO) {
+            val db = AppDatabase.get(c)
+            db.withTransaction {
+                val dao = db.dao()
+                val receipt = storedReceipt(c, r, source, fileUri)
+                val id = dao.insert(receipt)
+                val items = dao.storeItems(id, r)
+                for ((item, category) in items) dao.teach(item.name, category, correction = false)
+                id
+            }
+        }
 
     /** Same receipt saved before (merchant+date+total)? Its id or 0. */
-    suspend fun findDuplicate(c: Context, r: ParsedReceipt): Long = TODO("data worker")
+    suspend fun findDuplicate(c: Context, r: ParsedReceipt): Long = withContext(Dispatchers.IO) {
+        val fp = fingerprint(r.merchant, r.effectiveDate(), r.effectiveTotal())
+        AppDatabase.get(c).dao().byFingerprint(fp)?.id ?: 0L
+    }
 
     /** A saved receipt back for editing (items carry category names). */
-    suspend fun load(c: Context, receiptId: Long): ParsedReceipt = TODO("data worker")
+    suspend fun load(c: Context, receiptId: Long): ParsedReceipt = withContext(Dispatchers.IO) {
+        val db = AppDatabase.get(c)
+        db.withTransaction {
+            val dao = db.dao()
+            val receipt = dao.receipt(receiptId) ?: return@withTransaction ParsedReceipt()
+            val categories = dao.categories().associateBy(Category::id)
+            ParsedReceipt(
+                merchant = receipt.merchant,
+                dateMillis = receipt.dateMillis,
+                totalCents = receipt.totalCents,
+                currency = receipt.currency,
+                rawText = receipt.rawText,
+                items = dao.items(receiptId).mapTo(mutableListOf()) {
+                    ParsedReceipt.Item(it.name, it.qty, it.sumCents, categories[it.categoryId]?.name.orEmpty())
+                },
+            )
+        }
+    }
 
     /** Replace a saved receipt's fields and items after the user edits it. */
-    suspend fun updateReceipt(c: Context, receiptId: Long, r: ParsedReceipt): Unit = TODO("data worker")
+    suspend fun updateReceipt(c: Context, receiptId: Long, r: ParsedReceipt): Unit = withContext(Dispatchers.IO) {
+        val db = AppDatabase.get(c)
+        db.withTransaction {
+            val dao = db.dao()
+            val old = dao.receipt(receiptId) ?: return@withTransaction
+            dao.update(storedReceipt(c, r, old.source, old.fileUri, old.dateMillis).copy(id = receiptId))
+            dao.deleteItems(receiptId)
+            dao.storeItems(receiptId, r)
+        }
+    }
+}
+
+internal suspend fun ReceiptDao.teach(name: String, category: String, correction: Boolean) {
+    if (category.isBlank()) return
+    for (token in words(name)) {
+        if (incrementToken(category, token, correction) == 0) {
+            insertToken(LearnedToken(category, token, correction))
+        }
+    }
+}
+
+internal suspend fun ReceiptDao.categorizer(): Categorizer = Categorizer(
+    learnedTokens().map { TokenEvidence(it.category, it.token, it.count, it.correction) },
+)
+
+private fun storedReceipt(
+    c: Context,
+    receipt: ParsedReceipt,
+    source: String,
+    fileUri: String?,
+    previousDate: Long = 0L,
+): Receipt {
+    val date = receipt.effectiveDate(previousDate)
+    val total = receipt.effectiveTotal()
+    return Receipt(
+        merchant = receipt.merchant.trim(),
+        dateMillis = date,
+        totalCents = total,
+        currency = receipt.currency.trim().uppercase(Locale.ROOT).ifEmpty {
+            Prefs.get(c).getString(Prefs.CURRENCY, Prefs.DEF_CURRENCY).orEmpty().ifBlank { Prefs.DEF_CURRENCY }
+        },
+        source = source,
+        rawText = receipt.rawText,
+        fileUri = fileUri,
+        fingerprint = fingerprint(receipt.merchant, date, total),
+    )
+}
+
+private fun ParsedReceipt.effectiveDate(previousDate: Long = 0L): Long =
+    dateMillis.takeIf { it > 0 } ?: previousDate.takeIf { it > 0 } ?: System.currentTimeMillis()
+
+private fun ParsedReceipt.effectiveTotal(): Long = totalCents.takeUnless { it == 0L } ?: itemsSum()
+
+private fun fingerprint(merchant: String, date: Long, total: Long): String {
+    val normalized = merchant.lowercase(Locale.ROOT).replace('ё', 'е')
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+    val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(date))
+    return "$normalized|$day|$total"
+}
+
+private suspend fun ReceiptDao.storeItems(id: Long, receipt: ParsedReceipt): List<Pair<Item, String>> {
+    val existing = categories().toMutableList()
+    val model = if (receipt.items.any { it.category.isBlank() }) categorizer() else null
+    val items = receipt.items.map { item ->
+        val name = item.category.trim().ifEmpty { checkNotNull(model).category(item.name, receipt.merchant) }
+        val category = existing.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: run {
+            val new = Category(name = name, color = categoryColor(existing), auto = true)
+            new.copy(id = insert(new)).also(existing::add)
+        }
+        Item(receiptId = id, name = item.name, qty = item.qty, sumCents = item.sumCents, categoryId = category.id) to category.name
+    }
+    insertItems(items.map { it.first })
+    return items
+}
+
+private val palette = listOf(
+    0xff2e7d32, 0xff1565c0, 0xffad5700, 0xff7b1fa2, 0xff00796b, 0xffc62828,
+    0xff455a64, 0xff6d4c41, 0xffad1457, 0xff283593, 0xff598000, 0xff006782,
+    0xff755400, 0xff923c3f, 0xff4b6888, 0xff572b82, 0xff136f4a,
+).map(Long::toInt)
+
+private fun categoryColor(categories: List<Category>): Int {
+    val used = categories.mapTo(mutableSetOf(), Category::color)
+    return palette.firstOrNull { it !in used } ?: generateSequence(categories.size) { it + 1 }
+        .map { Color.HSVToColor(floatArrayOf(((it * 137.508) % 360).toFloat(), .62f, .66f)) }
+        .first { it !in used }
 }
