@@ -82,6 +82,8 @@ interface ReceiptDao {
     @Delete suspend fun delete(c: Category)
     @Query("SELECT * FROM category ORDER BY name") suspend fun categories(): List<Category>
     @Query("SELECT * FROM category WHERE name = :name COLLATE NOCASE LIMIT 1") suspend fun categoryByName(name: String): Category?
+    @Query("SELECT COUNT(*) FROM item WHERE categoryId = :id") suspend fun itemCount(id: Long): Int
+    @Query("UPDATE item SET categoryId = :to WHERE categoryId = :from") suspend fun moveItems(from: Long, to: Long)
 
     @Query(
         "SELECT c.id AS categoryId, c.name, c.color, c.limitCents, SUM(i.sumCents) AS sumCents " +
