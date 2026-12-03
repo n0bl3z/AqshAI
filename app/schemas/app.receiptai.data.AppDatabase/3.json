@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "2622dc925c1e95344c515a6e9de08fcf",
+    "identityHash": "a9fe9cf667a66c06323825c4f1142cc4",
     "entities": [
       {
         "tableName": "category",
@@ -333,7 +333,7 @@
       },
       {
         "tableName": "recurring",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `currency` TEXT NOT NULL, `isIncome` INTEGER NOT NULL, `category` TEXT NOT NULL, `period` TEXT NOT NULL, `nextDateMillis` INTEGER NOT NULL, `autoBook` INTEGER NOT NULL, `remind` INTEGER NOT NULL, `active` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `currency` TEXT NOT NULL, `isIncome` INTEGER NOT NULL, `category` TEXT NOT NULL, `period` TEXT NOT NULL, `nextDateMillis` INTEGER NOT NULL, `autoBook` INTEGER NOT NULL, `remind` INTEGER NOT NULL, `active` INTEGER NOT NULL, `anchorDay` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -400,6 +400,13 @@
             "columnName": "active",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "anchorDay",
+            "columnName": "anchorDay",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -460,7 +467,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '2622dc925c1e95344c515a6e9de08fcf')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a9fe9cf667a66c06323825c4f1142cc4')"
     ]
   }
 }

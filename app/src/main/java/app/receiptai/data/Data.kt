@@ -84,6 +84,7 @@ data class Recurring(
     val autoBook: Boolean = true,     // create the receipt/income on the due date (false = only remind)
     val remind: Boolean = true,       // notify the day before
     val active: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val anchorDay: Int = 0, // day of month to keep (31 -> 28 Feb -> 31 Mar), 0 = from nextDateMillis
 )
 
 object Period {
@@ -167,6 +168,7 @@ interface ReceiptDao {
     @Update suspend fun update(r: Recurring)
     @Delete suspend fun delete(r: Recurring)
     @Query("SELECT * FROM recurring ORDER BY nextDateMillis") suspend fun recurring(): List<Recurring>
+    @Query("SELECT * FROM recurring WHERE id = :id") suspend fun recurringById(id: Long): Recurring?
     @Query("SELECT * FROM recurring WHERE active = 1 AND nextDateMillis < :before ORDER BY nextDateMillis")
     suspend fun dueRecurring(before: Long): List<Recurring>
 
