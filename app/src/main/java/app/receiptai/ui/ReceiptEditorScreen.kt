@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Delete
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -58,7 +60,9 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
@@ -104,11 +108,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.receiptai.R
 import app.receiptai.ai.Analyzers
 import app.receiptai.core.ParsedReceipt
+import app.receiptai.data.Account
+import app.receiptai.data.AccountBalance
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Income
 import app.receiptai.data.Receipt
 import app.receiptai.data.Repo
 import app.receiptai.data.Source
+import java.util.Locale
 import app.receiptai.ui.theme.ReceiptTheme
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
@@ -140,6 +147,12 @@ data class ReceiptEditorState(
     val warningDismissed: Boolean = false,
     val detectedIncome: Boolean = false,
     val saveAsIncome: Boolean = false,
+    val bank: String = "",
+    val cardLast4: String = "",
+    val accountId: Long = 0L,
+    val accounts: List<AccountBalance> = emptyList(),
+    val matchedBankAccountName: String? = null,
+    val showMissingBankDialog: Boolean = false,
     val fileUri: String? = null,
     val isImagePreview: Boolean = false,
     val pdfPreviewBitmap: Bitmap? = null,
@@ -247,6 +260,32 @@ class ReceiptEditorViewModel(application: Application) : AndroidViewModel(applic
                 0L
             }
 
+            val accounts = Repo.accounts(app)
+            val defaultAccId = accounts.firstOrNull { it.account.isDefault }?.account?.id
+                ?: accounts.firstOrNull()?.account?.id
+                ?: 0L
+
+            var resolvedAccountId = LastUsedAccount.resolve(app, accounts, parsed.accountId)
+            var matchedBankName: String? = null
+            var promptMissingBank = false
+
+            if (receiptId == 0L && (parsed.bank.isNotBlank() || parsed.cardLast4.isNotBlank())) {
+                val found = Repo.findAccount(app, parsed.bank, parsed.cardLast4)
+                if (found != null) {
+                    resolvedAccountId = found.id
+                    matchedBankName = found.name
+                } else if (parsed.accountId == 0L) {
+                    resolvedAccountId = defaultAccId
+                    promptMissingBank = true
+                }
+            } else if (receiptId > 0L) {
+                resolvedAccountId = if (parsed.accountId > 0L && accounts.any { it.account.id == parsed.accountId }) {
+                    parsed.accountId
+                } else {
+                    defaultAccId
+                }
+            }
+
             _state.update {
                 ReceiptEditorState(
                     loaded = true,
@@ -260,6 +299,12 @@ class ReceiptEditorViewModel(application: Application) : AndroidViewModel(applic
                     warningDismissed = false,
                     detectedIncome = receiptId == 0L && parsed.isIncome,
                     saveAsIncome = receiptId == 0L && parsed.isIncome,
+                    bank = parsed.bank,
+                    cardLast4 = parsed.cardLast4,
+                    accountId = resolvedAccountId,
+                    accounts = accounts,
+                    matchedBankAccountName = matchedBankName,
+                    showMissingBankDialog = promptMissingBank,
                     fileUri = fileUri,
                     isImagePreview = isImg,
                     pdfPreviewBitmap = pdfBmp,
@@ -297,6 +342,60 @@ class ReceiptEditorViewModel(application: Application) : AndroidViewModel(applic
     fun updateTotal(v: String) = _state.update { it.copy(totalText = v) }
     fun dismissWarning() = _state.update { it.copy(warningDismissed = true) }
     fun setSaveAsIncome(asIncome: Boolean) = _state.update { it.copy(saveAsIncome = asIncome) }
+
+    fun selectAccount(accountId: Long) {
+        _state.update { it.copy(accountId = accountId, matchedBankAccountName = null) }
+    }
+
+    fun dismissMissingBankDialogToDefault() {
+        _state.update { s ->
+            val defId = s.accounts.firstOrNull { it.account.isDefault }?.account?.id ?: 0L
+            s.copy(showMissingBankDialog = false, accountId = defId, matchedBankAccountName = null)
+        }
+    }
+
+    fun dismissMissingBankDialogOnly() {
+        _state.update { it.copy(showMissingBankDialog = false) }
+    }
+
+    fun createBankAccountAndSelect(
+        name: String,
+        type: String,
+        bank: String,
+        cardLast4: String,
+        currency: String,
+        initialCents: Long,
+        color: Int,
+    ) {
+        viewModelScope.launch {
+            val cleanCur = currency.trim().uppercase(Locale.ROOT).ifEmpty { Formatters.defaultCurrency(app) }
+            val newId = withContext(Dispatchers.IO) {
+                AppDatabase.get(app).dao().insert(
+                    Account(
+                        name = name.trim(),
+                        type = type,
+                        bank = bank.trim(),
+                        cardLast4 = cardLast4.trim(),
+                        currency = cleanCur,
+                        initialCents = initialCents,
+                        color = color,
+                        isDefault = false,
+                    ),
+                )
+            }
+            val updatedAccounts = Repo.accounts(app)
+            LastUsedAccount.set(app, newId)
+            _state.update {
+                it.copy(
+                    accounts = updatedAccounts,
+                    accountId = newId,
+                    matchedBankAccountName = name.trim(),
+                    showMissingBankDialog = false,
+                    toastMessage = app.getString(R.string.toast_account_saved),
+                )
+            }
+        }
+    }
 
     fun copyItemsSumToTotal() {
         val s = _state.value
@@ -385,12 +484,14 @@ class ReceiptEditorViewModel(application: Application) : AndroidViewModel(applic
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             try {
+                if (s.accountId > 0L) LastUsedAccount.set(app, s.accountId)
                 withContext(Dispatchers.IO) {
                     AppDatabase.get(app).dao().insert(
                         Income(
                             dateMillis = parsed.dateMillis,
                             amountCents = total,
                             note = parsed.merchant.ifBlank { app.getString(R.string.banner_income_title) },
+                            accountId = s.accountId,
                         ),
                     )
                     // Clear the draft and delete the owned file like a completed save
@@ -434,6 +535,7 @@ class ReceiptEditorViewModel(application: Application) : AndroidViewModel(applic
                         return@launch
                     }
                 }
+                if (s.accountId > 0L) LastUsedAccount.set(app, s.accountId)
                 if (s.receiptId > 0L) {
                     Repo.updateReceipt(app, s.receiptId, parsed)
                 } else {
@@ -526,6 +628,9 @@ class ReceiptEditorViewModel(application: Application) : AndroidViewModel(applic
             items = parsedItems,
             warning = if (s.warningDismissed) "" else s.warning,
             isIncome = s.saveAsIncome,
+            bank = s.bank,
+            cardLast4 = s.cardLast4,
+            accountId = s.accountId,
         )
     }
 }
@@ -546,6 +651,7 @@ fun ReceiptEditorScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showFullPhoto by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showCreateBankAccountSheet by remember { mutableStateOf(false) }
     var rawTextExpanded by remember { mutableStateOf(false) }
     var newCategoryForItemUid by remember { mutableStateOf<Long?>(null) }
 
@@ -582,25 +688,24 @@ fun ReceiptEditorScreen(
         if (state.loadFailed) onClose()
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Column {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
                 TopAppBar(
                     title = {
                         Text(
                             stringResource(if (receiptId > 0L) R.string.title_receipt else R.string.title_new_receipt),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.headlineSmall,
                         )
                     },
                     navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                viewModel.discardAndClose()
-                                onClose()
-                            },
-                        ) {
-                            Icon(
+                        Box(modifier = Modifier.padding(start = 8.dp)) {
+                            TonalRoundIconButton(
+                                onClick = {
+                                    viewModel.discardAndClose()
+                                    onClose()
+                                },
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.action_back),
                             )
@@ -608,53 +713,28 @@ fun ReceiptEditorScreen(
                     },
                     actions = {
                         if (receiptId > 0L) {
-                            IconButton(onClick = { showDeleteConfirm = true }) {
-                                Icon(
+                            Box(modifier = Modifier.padding(end = 8.dp)) {
+                                TonalRoundIconButton(
+                                    onClick = { showDeleteConfirm = true },
                                     imageVector = Icons.Rounded.Delete,
                                     contentDescription = stringResource(R.string.action_delete),
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
                         }
                     },
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        },
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        Button(
-                            onClick = { viewModel.savePrimary() },
-                            enabled = !state.saving && state.loaded,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (state.receiptId == 0L && state.saveAsIncome) R.string.action_save_as_income
-                                    else R.string.action_save,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+            },
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .imePadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             // Dismissible warning card for ParsedReceipt.warning
             if (state.warning.isNotBlank() && !state.warningDismissed) {
                 item(key = "warning_card") {
@@ -942,6 +1022,44 @@ fun ReceiptEditorScreen(
                                 },
                             )
                         }
+                        if (state.accounts.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.label_account),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                state.matchedBankAccountName?.let { matched ->
+                                    AssistChip(
+                                        onClick = {},
+                                        colors = AssistChipDefaults.assistChipColors(
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ),
+                                        label = {
+                                            Text(
+                                                text = stringResource(
+                                                    if (state.saveAsIncome) R.string.chip_credited_to_account
+                                                    else R.string.chip_charged_from_account,
+                                                    matched,
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            AccountSelectorRow(
+                                accounts = state.accounts,
+                                selectedAccountId = state.accountId,
+                                onSelect = { viewModel.selectAccount(it) },
+                            )
+                        }
                     }
                 }
             }
@@ -1073,6 +1191,114 @@ fun ReceiptEditorScreen(
                 }
             }
         }
+        }
+
+        // M3 Expressive HorizontalFloatingToolbar + VibrantFloatingActionButton (expressive-components.png)
+        val saveLabel = stringResource(
+            if (state.receiptId == 0L && state.saveAsIncome) R.string.action_save_as_income
+            else R.string.action_save,
+        )
+        HorizontalFloatingToolbar(
+            expanded = true,
+            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+            floatingActionButton = {
+                FloatingToolbarDefaults.VibrantFloatingActionButton(
+                    onClick = { if (!state.saving && state.loaded) viewModel.savePrimary() },
+                    containerColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = saveLabel,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = saveLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(bottom = 16.dp),
+        ) {
+            if (!state.saveAsIncome) {
+                IconButton(onClick = { viewModel.addItem() }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.action_add_item),
+                    )
+                }
+            }
+            IconButton(onClick = { showDatePicker = true }) {
+                Icon(
+                    imageVector = Icons.Rounded.DateRange,
+                    contentDescription = Formatters.formatDate(state.dateMillis),
+                )
+            }
+            if (receiptId > 0L) {
+                IconButton(onClick = { showDeleteConfirm = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = stringResource(R.string.action_delete),
+                    )
+                }
+            }
+        }
+    }
+
+    if (state.showMissingBankDialog) {
+        val bankLabel = buildString {
+            if (state.bank.isNotBlank()) append(state.bank.trim())
+            if (state.cardLast4.isNotBlank()) {
+                if (isNotEmpty()) append(" ")
+                append("•••• ${state.cardLast4.trim()}")
+            }
+        }.ifEmpty { stringResource(R.string.label_account) }
+        val shortBank = state.bank.trim().ifEmpty { bankLabel }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissMissingBankDialogToDefault() },
+            title = { Text(stringResource(R.string.dialog_bank_account_title, shortBank)) },
+            text = { Text(stringResource(R.string.dialog_bank_account_body, bankLabel, shortBank)) },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissMissingBankDialogToDefault() }) {
+                    Text(stringResource(R.string.action_to_common_account))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dismissMissingBankDialogOnly()
+                        showCreateBankAccountSheet = true
+                    },
+                ) {
+                    Text(stringResource(R.string.action_add_account))
+                }
+            },
+        )
+    }
+
+    if (showCreateBankAccountSheet) {
+        AccountEditorSheet(
+            initial = null,
+            defaultCurrency = state.currency.ifBlank { Formatters.defaultCurrency(context) },
+            prefillBank = state.bank,
+            prefillLast4 = state.cardLast4,
+            onDismiss = { showCreateBankAccountSheet = false },
+            onSave = { name, type, bank, last4, currency, initialCents, color ->
+                showCreateBankAccountSheet = false
+                viewModel.createBankAccountAndSelect(name, type, bank, last4, currency, initialCents, color)
+            },
+        )
     }
 
     if (showDatePicker) {

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -42,7 +43,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -95,9 +96,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.receiptai.R
 import app.receiptai.ai.Analyzers
+import app.receiptai.data.AccountBalance
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Period
 import app.receiptai.data.Recurring
+import app.receiptai.data.Repo
 import app.receiptai.ui.theme.ReceiptTheme
 import app.receiptai.work.Reminders
 import kotlinx.coroutines.CancellationException
@@ -113,6 +116,8 @@ import kotlin.math.roundToLong
 
 data class RecurringUiState(
     val items: List<Recurring> = emptyList(),
+    val accounts: List<AccountBalance> = emptyList(),
+    val defaultAccountId: Long = 0L,
     val currency: String = "KZT",
     val expenseCategories: List<String> = emptyList(),
     val incomeCategories: List<String> = emptyList(),
@@ -134,6 +139,7 @@ class RecurringViewModel(application: Application) : AndroidViewModel(applicatio
             app.getString(R.string.income_cat_cashback),
         )
         viewModelScope.launch {
+            val accounts = Repo.accounts(app)
             val (items, expCats, incCats) = withContext(Dispatchers.IO) {
                 val dao = AppDatabase.get(app).dao()
                 val rec = dao.recurring()
@@ -141,9 +147,12 @@ class RecurringViewModel(application: Application) : AndroidViewModel(applicatio
                 val incExisting = dao.allIncomes().map { it.category } + rec.filter { it.isIncome }.map { it.category }
                 Triple(rec, exp, Formatters.mergeIncomeCategories(incExisting, incomeDefaults))
             }
+            val resolvedAcc = LastUsedAccount.resolve(app, accounts)
             _state.update {
                 it.copy(
                     items = items,
+                    accounts = accounts,
+                    defaultAccountId = resolvedAcc,
                     currency = currency,
                     expenseCategories = expCats,
                     incomeCategories = incCats,
@@ -162,6 +171,7 @@ class RecurringViewModel(application: Application) : AndroidViewModel(applicatio
         nextDateMillis: Long,
         autoBook: Boolean,
         remind: Boolean,
+        accountId: Long,
         onSaved: () -> Unit,
     ) {
         if (_state.value.saving) return
@@ -172,6 +182,7 @@ class RecurringViewModel(application: Application) : AndroidViewModel(applicatio
                 val resolvedCategory = category.trim().ifEmpty {
                     Analyzers.categorize(app, cleanName, isIncome = isIncome).trim()
                 }
+                if (accountId > 0L) LastUsedAccount.set(app, accountId)
                 val entry = Recurring(
                     id = editingId,
                     name = cleanName,
@@ -184,6 +195,7 @@ class RecurringViewModel(application: Application) : AndroidViewModel(applicatio
                     autoBook = autoBook,
                     remind = remind,
                     active = true,
+                    accountId = accountId,
                 )
                 withContext(Dispatchers.IO) {
                     val dao = AppDatabase.get(app).dao()
@@ -292,11 +304,17 @@ fun RecurringScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            MediumTopAppBar(
-                title = { Text(stringResource(R.string.title_recurring)) },
+            LargeTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.title_recurring),
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
+                    Box(modifier = Modifier.padding(start = 8.dp)) {
+                        TonalRoundIconButton(
+                            onClick = onBack,
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
                         )
@@ -311,6 +329,9 @@ fun RecurringScreen(
                     editingItem = null
                     showEditorSheet = true
                 },
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary,
+                shape = RoundedCornerShape(22.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -508,11 +529,13 @@ fun RecurringScreen(
     if (showEditorSheet) {
         RecurringEditorSheet(
             initial = editingItem,
+            accounts = state.accounts,
+            defaultAccountId = state.defaultAccountId,
             expenseCategories = state.expenseCategories,
             incomeCategories = state.incomeCategories,
             saving = state.saving,
             onDismiss = { if (!state.saving) showEditorSheet = false },
-            onSave = { name, amountCents, isIncome, category, period, nextDateMillis, autoBook, remind ->
+            onSave = { name, amountCents, isIncome, category, period, nextDateMillis, autoBook, remind, accountId ->
                 viewModel.saveRecurring(
                     editingId = editingItem?.id ?: 0L,
                     name = name,
@@ -523,6 +546,7 @@ fun RecurringScreen(
                     nextDateMillis = nextDateMillis,
                     autoBook = autoBook,
                     remind = remind,
+                    accountId = accountId,
                     onSaved = {
                         showEditorSheet = false
                         onDataChanged()
@@ -694,10 +718,12 @@ private fun SwipeableRecurringCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun RecurringEditorSheet(
     initial: Recurring?,
+    accounts: List<AccountBalance>,
+    defaultAccountId: Long,
     expenseCategories: List<String>,
     incomeCategories: List<String>,
     saving: Boolean,
@@ -711,6 +737,7 @@ private fun RecurringEditorSheet(
         nextDateMillis: Long,
         autoBook: Boolean,
         remind: Boolean,
+        accountId: Long,
     ) -> Unit,
 ) {
     var isIncome by remember(initial) { mutableStateOf(initial?.isIncome ?: false) }
@@ -719,6 +746,9 @@ private fun RecurringEditorSheet(
         mutableStateOf(if (initial != null) Formatters.formatCentsForInput(initial.amountCents) else "")
     }
     var selectedCategory by remember(initial) { mutableStateOf(initial?.category ?: "") }
+    var selectedAccountId by remember(initial, defaultAccountId) {
+        mutableLongStateOf(initial?.accountId?.takeIf { it > 0L } ?: defaultAccountId)
+    }
     var period by remember(initial) { mutableStateOf(initial?.period ?: Period.MONTH) }
     var nextDateMillis by remember(initial) {
         mutableLongStateOf(initial?.nextDateMillis ?: System.currentTimeMillis())
@@ -750,32 +780,20 @@ private fun RecurringEditorSheet(
                 style = MaterialTheme.typography.headlineSmall,
             )
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    selected = !isIncome,
-                    onClick = {
-                        if (isIncome) {
-                            isIncome = false
-                            selectedCategory = ""
-                        }
-                    },
-                    enabled = !saving,
-                    label = { Text(stringResource(R.string.label_spent)) },
-                )
-                SegmentedButton(
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    selected = isIncome,
-                    onClick = {
-                        if (!isIncome) {
-                            isIncome = true
-                            selectedCategory = ""
-                        }
-                    },
-                    enabled = !saving,
-                    label = { Text(stringResource(R.string.label_income)) },
-                )
-            }
+            ConnectedChoiceGroup(
+                options = listOf(
+                    false to stringResource(R.string.label_spent),
+                    true to stringResource(R.string.label_income),
+                ),
+                selected = isIncome,
+                onSelect = { next ->
+                    if (isIncome != next) {
+                        isIncome = next
+                        selectedCategory = ""
+                    }
+                },
+                enabled = !saving,
+            )
 
             OutlinedTextField(
                 value = nameText,
@@ -814,6 +832,20 @@ private fun RecurringEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (accounts.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.label_account),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AccountSelectorRow(
+                    accounts = accounts,
+                    selectedAccountId = selectedAccountId,
+                    onSelect = { selectedAccountId = it },
+                    enabled = !saving,
+                )
+            }
+
             Text(
                 text = stringResource(R.string.hint_item_category),
                 style = MaterialTheme.typography.labelLarge,
@@ -845,29 +877,21 @@ private fun RecurringEditorSheet(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                val periodOptions = listOf(
+            ConnectedChoiceGroup(
+                options = listOf(
                     Period.WEEK to stringResource(R.string.recurring_period_week),
                     Period.MONTH to stringResource(R.string.recurring_period_month),
                     Period.YEAR to stringResource(R.string.recurring_period_year),
-                )
-                for ((key, label) in periodOptions) {
-                    FilterChip(
-                        selected = period == key,
-                        onClick = { period = key },
-                        enabled = !saving,
-                        label = { Text(label) },
-                    )
-                }
-            }
+                ),
+                selected = period,
+                onSelect = { period = it },
+                enabled = !saving,
+            )
 
             OutlinedButton(
                 onClick = { showDatePicker = true },
                 enabled = !saving,
-                shape = RoundedCornerShape(16.dp),
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -916,10 +940,11 @@ private fun RecurringEditorSheet(
                     } else if (cents <= 0L) {
                         amountError = true
                     } else {
-                        onSave(cleanName, cents, isIncome, selectedCategory, period, nextDateMillis, autoBook, remind)
+                        onSave(cleanName, cents, isIncome, selectedCategory, period, nextDateMillis, autoBook, remind, selectedAccountId)
                     }
                 },
                 enabled = !saving,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),

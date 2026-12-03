@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +82,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.receiptai.R
 import app.receiptai.core.Prefs
 import app.receiptai.data.AppDatabase
+import app.receiptai.data.Repo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -93,6 +98,8 @@ data class ProfileUiState(
     val versionName: String = "0.2",
     val receiptsCount: Int = 0,
     val categoriesCount: Int = 0,
+    val accountsCount: Int = 1,
+    val totalBalanceCents: Long = 0L,
 )
 
 class ProfileViewModel(application: Application) : AndroidViewModel(application) {
@@ -117,11 +124,19 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         _state.update { it.copy(aiStatus = aiStatus, currency = currency, versionName = version) }
 
         viewModelScope.launch {
+            val accounts = Repo.accounts(app)
             val (rCount, cCount) = withContext(Dispatchers.IO) {
                 val dao = AppDatabase.get(app).dao()
                 dao.receipts(0L, Long.MAX_VALUE).size to dao.categories().size
             }
-            _state.update { it.copy(receiptsCount = rCount, categoriesCount = cCount) }
+            _state.update {
+                it.copy(
+                    receiptsCount = rCount,
+                    categoriesCount = cCount,
+                    accountsCount = accounts.size,
+                    totalBalanceCents = accounts.sumOf { ab -> ab.balanceCents },
+                )
+            }
         }
     }
 
@@ -140,6 +155,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 @Composable
 fun ProfileScreen(
     dataVersion: Long,
+    onOpenAccounts: () -> Unit,
     onOpenAllReceipts: () -> Unit,
     onOpenRecurring: () -> Unit,
     onOpenGoals: () -> Unit,
@@ -152,6 +168,7 @@ fun ProfileScreen(
     val resources = LocalResources.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var showCurrencySheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -163,9 +180,15 @@ fun ProfileScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             LargeTopAppBar(
-                title = { Text(stringResource(R.string.title_profile)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.title_profile),
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -174,12 +197,12 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 128.dp + navBarBottom),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "hero") {
                 ElevatedCard(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(32.dp),
                     colors = CardDefaults.elevatedCardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -192,23 +215,18 @@ fun ProfileScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
+                                .size(56.dp)
                                 .clip(MaterialShapes.Cookie9Sided.toShape())
-                                .background(MaterialTheme.colorScheme.primary),
+                                .background(MaterialTheme.colorScheme.surface),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_sparkle),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(24.dp),
-                            )
+                            AqshLogo(size = 42.dp)
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.headlineSmall,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -239,10 +257,38 @@ fun ProfileScreen(
             item(key = "settings_group") {
                 val badgeShape = MaterialShapes.Cookie6Sided.toShape()
                 OutlinedCard(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column {
+                        ListItem(
+                            modifier = Modifier.clickable(onClick = onOpenAccounts),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(MaterialShapes.Sunny.toShape())
+                                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_currency),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                            headlineContent = { Text(stringResource(R.string.profile_row_accounts)) },
+                            supportingContent = {
+                                Text(
+                                    "${state.accountsCount} · ${Formatters.formatMoney(state.totalBalanceCents, state.currency)}",
+                                )
+                            },
+                            trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         ListItem(
                             modifier = Modifier.clickable(onClick = onOpenAllReceipts),
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -459,6 +505,7 @@ fun ProfileScreen(
                         Toast.makeText(context, resources.getString(R.string.toast_currency_saved, saved), Toast.LENGTH_SHORT).show()
                         onCurrencyChanged()
                     },
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -472,7 +519,8 @@ fun ProfileScreen(
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
-            title = { Text(stringResource(R.string.dialog_about_title)) },
+            icon = { AqshLogo(size = 48.dp) },
+            title = { Text(stringResource(R.string.app_name)) },
             text = { Text(stringResource(R.string.dialog_about_body, state.versionName)) },
             confirmButton = {
                 TextButton(onClick = { showAboutDialog = false }) { Text(stringResource(android.R.string.ok)) }

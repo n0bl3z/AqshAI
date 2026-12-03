@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.receiptai.R
 import app.receiptai.ai.Analyzers
 import app.receiptai.core.ParsedReceipt
+import app.receiptai.data.AccountBalance
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Income
 import app.receiptai.data.Repo
@@ -43,6 +44,8 @@ data class AppUiState(
     val showAddExpense: Boolean = false,
     val savingQuickExpense: Boolean = false,
     val expenseCategories: List<String> = emptyList(),
+    val accounts: List<AccountBalance> = emptyList(),
+    val defaultAccountId: Long = 0L,
     val pendingOpenEditorId: Long? = null,
     val toastMessage: String? = null,
 )
@@ -114,11 +117,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         viewModelScope.launch {
-            val existing = withContext(Dispatchers.IO) {
-                AppDatabase.get(app).dao().allIncomes().map { it.category }
+            val (existing, accounts) = withContext(Dispatchers.IO) {
+                val inc = AppDatabase.get(app).dao().allIncomes().map { it.category }
+                val accs = Repo.accounts(app)
+                inc to accs
             }
             val merged = Formatters.mergeIncomeCategories(existing, defaults)
-            _state.update { it.copy(incomeCategories = merged) }
+            val resolvedAcc = LastUsedAccount.resolve(app, accounts)
+            _state.update {
+                it.copy(
+                    incomeCategories = merged,
+                    accounts = accounts,
+                    defaultAccountId = resolvedAcc,
+                )
+            }
         }
     }
 
@@ -127,7 +139,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(showAddIncome = false) }
     }
 
-    fun saveIncome(dateMillis: Long, amountCents: Long, note: String, category: String) {
+    fun saveIncome(dateMillis: Long, amountCents: Long, note: String, category: String, accountId: Long) {
         if (_state.value.savingQuickIncome) return
         _state.update { it.copy(savingQuickIncome = true) }
         viewModelScope.launch {
@@ -136,6 +148,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val chosen = category.trim().ifEmpty {
                     Analyzers.categorize(app, cleanNote, isIncome = true).trim()
                 }
+                if (accountId > 0L) LastUsedAccount.set(app, accountId)
                 withContext(Dispatchers.IO) {
                     AppDatabase.get(app).dao().insert(
                         Income(
@@ -143,6 +156,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             amountCents = amountCents,
                             note = cleanNote,
                             category = chosen,
+                            accountId = accountId,
                         ),
                     )
                 }
@@ -177,10 +191,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openAddExpenseSheet() {
         _state.update { it.copy(showAddExpense = true, savingQuickExpense = false) }
         viewModelScope.launch {
-            val categories = withContext(Dispatchers.IO) {
-                AppDatabase.get(app).dao().categories().map { it.name }
+            val (categories, accounts) = withContext(Dispatchers.IO) {
+                val cats = AppDatabase.get(app).dao().categories().map { it.name }
+                val accs = Repo.accounts(app)
+                cats to accs
             }
-            _state.update { it.copy(expenseCategories = categories) }
+            val resolvedAcc = LastUsedAccount.resolve(app, accounts)
+            _state.update {
+                it.copy(
+                    expenseCategories = categories,
+                    accounts = accounts,
+                    defaultAccountId = resolvedAcc,
+                )
+            }
         }
     }
 
@@ -189,7 +212,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(showAddExpense = false) }
     }
 
-    fun saveQuickExpense(dateMillis: Long, amountCents: Long, description: String, category: String) {
+    fun saveQuickExpense(
+        dateMillis: Long,
+        amountCents: Long,
+        description: String,
+        category: String,
+        accountId: Long,
+    ) {
         if (_state.value.savingQuickExpense) return
         _state.update { it.copy(savingQuickExpense = true) }
         viewModelScope.launch {
@@ -200,12 +229,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val resolvedCategory = category.trim().ifEmpty {
                     Analyzers.categorize(app, cleanDesc.ifEmpty { title }, isIncome = false).trim()
                 }
+                if (accountId > 0L) LastUsedAccount.set(app, accountId)
                 val parsed = ParsedReceipt(
                     merchant = title,
                     dateMillis = dateMillis,
                     totalCents = amountCents,
                     currency = currency,
                     rawText = "",
+                    accountId = accountId,
                     items = mutableListOf(
                         ParsedReceipt.Item(
                             name = title,

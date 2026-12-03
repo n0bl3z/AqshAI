@@ -17,14 +17,17 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.receiptai.R
 
-// Full Material 3 tonal palette generated from seed #087F5B (used on Android 9-11; Android 12+ uses dynamic wallpaper color)
+// Full Material 3 tonal palette from seed #087F5B with a vibrant coral/terracotta tertiary accent
+// (used on Android 9-11; Android 12+ uses dynamic wallpaper color).
 private val SeedLightColorScheme = lightColorScheme(
     primary = Color(0xFF006B4D),
     onPrimary = Color(0xFFFFFFFF),
@@ -34,10 +37,10 @@ private val SeedLightColorScheme = lightColorScheme(
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFCDE9DB),
     onSecondaryContainer = Color(0xFF082018),
-    tertiary = Color(0xFF3F6375),
+    tertiary = Color(0xFFC4492D),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFC3E8FD),
-    onTertiaryContainer = Color(0xFF001E2B),
+    tertiaryContainer = Color(0xFFFFDAD2),
+    onTertiaryContainer = Color(0xFF3E0800),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
@@ -72,10 +75,10 @@ private val SeedDarkColorScheme = darkColorScheme(
     onSecondary = Color(0xFF1E352C),
     secondaryContainer = Color(0xFF344C42),
     onSecondaryContainer = Color(0xFFCDE9DB),
-    tertiary = Color(0xFFA7CCE1),
-    onTertiary = Color(0xFF0B3445),
-    tertiaryContainer = Color(0xFF264B5C),
-    onTertiaryContainer = Color(0xFFC3E8FD),
+    tertiary = Color(0xFFFFB4A3),
+    onTertiary = Color(0xFF641505),
+    tertiaryContainer = Color(0xFF932D17),
+    onTertiaryContainer = Color(0xFFFFDAD2),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
@@ -136,59 +139,87 @@ val ManropeFontFamily = FontFamily(
     Font(R.font.manrope_bold, FontWeight.Bold),
 )
 
+// Bundled OFL variable font (Rubik) for bold expressive display numerals & screen titles.
+@OptIn(ExperimentalTextApi::class)
+val DisplayFontFamily = FontFamily(
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600)),
+    ),
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+    ),
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800)),
+    ),
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.Black,
+        variationSettings = FontVariation.Settings(FontVariation.weight(900)),
+    ),
+)
+
 val ReceiptTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 36.sp,
-        lineHeight = 42.sp,
-        letterSpacing = (-0.5).sp,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Black,
+        fontSize = 46.sp,
+        lineHeight = 52.sp,
+        letterSpacing = (-1.4).sp,
         fontFeatureSettings = "tnum",
     ),
     displayMedium = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.4).sp,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 36.sp,
+        lineHeight = 42.sp,
+        letterSpacing = (-1.0).sp,
         fontFeatureSettings = "tnum",
     ),
     displaySmall = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.3).sp,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.6).sp,
         fontFeatureSettings = "tnum",
     ),
     headlineLarge = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 34.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.8).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = ManropeFontFamily,
+        fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.4).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
         fontFeatureSettings = "tnum",
     ),
     titleMedium = TextStyle(
         fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
     ),
@@ -218,7 +249,7 @@ val ReceiptTypography = Typography(
     ),
     labelLarge = TextStyle(
         fontFamily = ManropeFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
