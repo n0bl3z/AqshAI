@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,6 +35,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -298,6 +303,7 @@ fun AnalyticsScreen(
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var showPlanIncomePrompt by remember { mutableStateOf(false) }
     var incomeToDelete by remember { mutableStateOf<Income?>(null) }
@@ -317,9 +323,15 @@ fun AnalyticsScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            MediumTopAppBar(
-                title = { Text(stringResource(R.string.nav_analytics)) },
+            LargeTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.nav_analytics),
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                },
                 actions = {
                     MonthStepperActions(
                         month = selectedMonth,
@@ -336,22 +348,16 @@ fun AnalyticsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 128.dp + navBarBottom),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Canonical SingleChoiceSegmentedButtonRow for period selection
+            // M3 Expressive ConnectedChoiceGroup for period selection (expressive-components.png)
             item(key = "period_selector") {
-                val periods = AnalyticsPeriod.entries
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    periods.forEachIndexed { index, period ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = periods.size),
-                            selected = state.period == period,
-                            onClick = { viewModel.setPeriod(period) },
-                            label = { Text(period.label) },
-                        )
-                    }
-                }
+                ConnectedChoiceGroup(
+                    options = AnalyticsPeriod.entries.map { it to it.label },
+                    selected = state.period,
+                    onSelect = { viewModel.setPeriod(it) },
+                )
             }
 
             // Spending by category (Vico PieChart donut + legend/budget progress rows)
@@ -640,8 +646,8 @@ private fun CategoryLegendRow(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
-                    .size(14.dp)
-                    .clip(MaterialShapes.Cookie6Sided.toShape())
+                    .size(16.dp)
+                    .clip(expressiveAvatarShape(cat.name))
                     .background(Color(cat.color)),
             )
             Spacer(Modifier.width(10.dp))
@@ -830,7 +836,10 @@ private fun IncomesSectionCard(
                         color = extras.income,
                     )
                 }
-                FilledTonalButton(onClick = onAddIncome) {
+                FilledTonalButton(
+                    onClick = onAddIncome,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
                     Text(stringResource(R.string.action_add_income_short))
                 }
             }

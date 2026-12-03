@@ -15,9 +15,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,7 +57,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,21 +75,26 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.receiptai.R
 import app.receiptai.ai.Analyzers
+import app.receiptai.data.AccountBalance
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Category
 import app.receiptai.data.CategorySum
 import app.receiptai.data.Goal
 import app.receiptai.data.Receipt
 import app.receiptai.data.Recurring
+import app.receiptai.data.Repo
+import app.receiptai.ui.theme.DisplayFontFamily
 import app.receiptai.ui.theme.ReceiptTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +118,8 @@ data class ReceiptRow(
 data class HomeUiState(
     val month: YearMonth = YearMonth.now(),
     val currency: String = "KZT",
+    val totalBalanceCents: Long = 0L,
+    val accounts: List<AccountBalance> = emptyList(),
     val incomeCents: Long = 0L,
     val spentCents: Long = 0L,
     val rows: List<ReceiptRow> = emptyList(),
@@ -116,6 +130,7 @@ data class HomeUiState(
 )
 
 private data class HomeLoaded(
+    val accounts: List<AccountBalance>,
     val incomeCents: Long,
     val spentCents: Long,
     val rows: List<ReceiptRow>,
@@ -138,6 +153,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
+            val accounts = Repo.accounts(app)
             val loaded = withContext(Dispatchers.IO) {
                 val dao = AppDatabase.get(app).dao()
                 val inc = dao.incomeSum(from, to)
@@ -176,6 +192,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 val goals = dao.goals()
 
                 HomeLoaded(
+                    accounts = accounts,
                     incomeCents = inc,
                     spentCents = sp,
                     rows = mapped,
@@ -188,6 +205,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     month = month,
                     currency = currency,
+                    totalBalanceCents = loaded.accounts.sumOf { ab -> ab.balanceCents },
+                    accounts = loaded.accounts,
                     incomeCents = loaded.incomeCents,
                     spentCents = loaded.spentCents,
                     rows = loaded.rows,
@@ -226,10 +245,12 @@ fun HomeScreen(
     onOpenCategories: () -> Unit,
     onOpenRecurring: () -> Unit,
     onOpenGoals: () -> Unit,
+    onOpenAccounts: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LaunchedEffect(selectedMonth, dataVersion) {
         viewModel.refresh(selectedMonth)
@@ -238,9 +259,23 @@ fun HomeScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            MediumTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AqshLogo(size = 36.dp)
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
                 actions = {
                     MonthStepperActions(
                         month = selectedMonth,
@@ -257,53 +292,82 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 128.dp + navBarBottom,
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "balance_hero") {
-                BalanceHeroCard(
-                    incomeCents = state.incomeCents,
-                    spentCents = state.spentCents,
-                    currency = state.currency,
-                )
+                StaggeredEntrance(index = 0) {
+                    BalanceHeroCard(
+                        totalBalanceCents = state.totalBalanceCents,
+                        accountsCount = state.accounts.size,
+                        incomeCents = state.incomeCents,
+                        spentCents = state.spentCents,
+                        currency = state.currency,
+                        onOpenAccounts = onOpenAccounts,
+                    )
+                }
+            }
+
+            if (state.accounts.isNotEmpty()) {
+                item(key = "accounts_carousel") {
+                    StaggeredEntrance(index = 1) {
+                        HomeAccountsCarousel(
+                            accounts = state.accounts,
+                            onOpenAccounts = onOpenAccounts,
+                        )
+                    }
+                }
             }
 
             if (state.month == YearMonth.now() && (state.spentCents > 0L || state.incomeCents > 0L)) {
                 item(key = "forecast_card") {
-                    ForecastCard(
-                        month = state.month,
-                        spentCents = state.spentCents,
-                        incomeCents = state.incomeCents,
-                        currency = state.currency,
-                    )
+                    StaggeredEntrance(index = 2) {
+                        ForecastCard(
+                            month = state.month,
+                            spentCents = state.spentCents,
+                            incomeCents = state.incomeCents,
+                            currency = state.currency,
+                        )
+                    }
                 }
             }
 
             if (state.budgets.isNotEmpty()) {
                 item(key = "budgets_card") {
-                    BudgetsHomeCard(
-                        budgets = state.budgets,
-                        currency = state.currency,
-                        onClick = onOpenCategories,
-                    )
+                    StaggeredEntrance(index = 3) {
+                        BudgetsHomeCard(
+                            budgets = state.budgets,
+                            currency = state.currency,
+                            onClick = onOpenCategories,
+                        )
+                    }
                 }
             }
 
             if (state.upcomingRecurring.isNotEmpty()) {
                 item(key = "upcoming_card") {
-                    UpcomingRecurringCard(
-                        items = state.upcomingRecurring,
-                        onClick = onOpenRecurring,
-                    )
+                    StaggeredEntrance(index = 4) {
+                        UpcomingRecurringCard(
+                            items = state.upcomingRecurring,
+                            onClick = onOpenRecurring,
+                        )
+                    }
                 }
             }
 
             item(key = "goals_card") {
-                GoalsHomeCard(
-                    goals = state.goals,
-                    currency = state.currency,
-                    onClick = onOpenGoals,
-                )
+                StaggeredEntrance(index = 5) {
+                    GoalsHomeCard(
+                        goals = state.goals,
+                        currency = state.currency,
+                        onClick = onOpenGoals,
+                    )
+                }
             }
 
             if (state.insights.isNotEmpty()) {
@@ -386,90 +450,256 @@ fun MonthStepperActions(
     onNext: () -> Unit,
     onPickMonth: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onPrev) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                contentDescription = stringResource(R.string.prev_month),
-            )
-        }
-        TextButton(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(end = 8.dp),
+    ) {
+        TonalRoundIconButton(
+            onClick = onPrev,
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+            contentDescription = stringResource(R.string.prev_month),
+            modifier = Modifier.size(38.dp),
+        )
+        Surface(
             onClick = onPickMonth,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
         ) {
-            Text(
-                text = Formatters.monthTitle(month),
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = Icons.Rounded.ArrowDropDown,
-                contentDescription = stringResource(R.string.pick_month),
-                modifier = Modifier.size(18.dp),
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = Formatters.monthTitle(month),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = stringResource(R.string.pick_month),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
-        IconButton(onClick = onNext) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.next_month),
-            )
-        }
+        TonalRoundIconButton(
+            onClick = onNext,
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = stringResource(R.string.next_month),
+            modifier = Modifier.size(38.dp),
+        )
     }
 }
 
 @Composable
 private fun BalanceHeroCard(
+    totalBalanceCents: Long,
+    accountsCount: Int,
     incomeCents: Long,
     spentCents: Long,
     currency: String,
+    onOpenAccounts: () -> Unit,
 ) {
-    val balance = incomeCents - spentCents
     val extras = ReceiptTheme.extraColors
 
+    // Payground-inspired vivid tonal hero card with giant Display numeral
     ElevatedCard(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(34.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Text(
-                text = stringResource(R.string.label_balance),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(4.dp))
+        Column(modifier = Modifier.padding(22.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.label_total_balance),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    onClick = onOpenAccounts,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = "${stringResource(R.string.section_accounts)} · ${accountsCount.coerceAtLeast(1)}",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             AnimatedContent(
-                targetState = Formatters.formatMoney(balance, currency),
+                targetState = Formatters.formatMoney(totalBalanceCents, currency),
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "balance_change",
             ) { text ->
                 Text(
                     text = text,
                     style = MaterialTheme.typography.displayLarge,
-                    color = if (balance < 0L) extras.expense else MaterialTheme.colorScheme.onSurface,
+                    color = if (totalBalanceCents < 0L) extras.expense else MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.height(18.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 MetricTile(
-                    label = stringResource(R.string.label_income),
+                    label = "${stringResource(R.string.label_income)} · ${stringResource(R.string.label_month_summary).lowercase()}",
                     amount = Formatters.formatMoney(incomeCents, currency),
                     dotColor = extras.income,
                     amountColor = extras.income,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    label = stringResource(R.string.label_spent),
+                    label = "${stringResource(R.string.label_spent)} · ${stringResource(R.string.label_month_summary).lowercase()}",
                     amount = Formatters.formatMoney(spentCents, currency),
                     dotColor = extras.expense,
                     amountColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeAccountsCarousel(
+    accounts: List<AccountBalance>,
+    onOpenAccounts: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.section_accounts),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onOpenAccounts) {
+                Text(stringResource(R.string.action_all_short))
+            }
+        }
+
+        val carouselState = rememberCarouselState { accounts.size }
+        HorizontalUncontainedCarousel(
+            state = carouselState,
+            itemWidth = 228.dp,
+            itemSpacing = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(136.dp),
+        ) { index ->
+            val ab = accounts[index]
+            val acc = ab.account
+            val bg = Color(acc.color)
+            val fg = onVividColor(bg)
+            val badgeShape = expressiveAccountBadgeShape(acc.id, acc.isDefault)
+            val watermark = (acc.bank.ifBlank { acc.name }).uppercase()
+
+            Surface(
+                onClick = onOpenAccounts,
+                shape = RoundedCornerShape(28.dp),
+                color = bg,
+                contentColor = fg,
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .maskClip(RoundedCornerShape(28.dp)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                ) {
+                    Text(
+                        text = watermark,
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 38.sp,
+                        letterSpacing = (-1.5).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        color = fg.copy(alpha = 0.13f),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .offset(x = 8.dp),
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(badgeShape)
+                                    .background(fg.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = Formatters.merchantInitial(acc.bank.ifBlank { acc.name }),
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                    color = fg,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = acc.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = fg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = formatAccountSubtitle(acc.bank, acc.cardLast4, accountTypeLabel(acc.type)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = fg.copy(alpha = 0.82f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Text(
+                            text = Formatters.formatMoney(ab.balanceCents, acc.currency),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -484,8 +714,8 @@ private fun MetricTile(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -566,6 +796,7 @@ private fun AiInsightCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeEmptyState(
     onScanFirst: () -> Unit,
@@ -577,11 +808,15 @@ private fun HomeEmptyState(
             .padding(horizontal = 20.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(
-            painter = painterResource(R.drawable.ic_empty_receipt),
-            contentDescription = null,
-            modifier = Modifier.size(112.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(104.dp)
+                .clip(MaterialShapes.SoftBurst.toShape())
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            AqshLogo(size = 68.dp)
+        }
         Spacer(Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.empty_receipts_title),
@@ -598,6 +833,7 @@ private fun HomeEmptyState(
         Spacer(Modifier.height(20.dp))
         Button(
             onClick = onScanFirst,
+            shapes = ButtonDefaults.shapes(),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
         ) {
             Icon(painterResource(R.drawable.ic_camera), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -624,7 +860,11 @@ private fun ReceiptListRow(
     val readableTint = Formatters.readableCategoryColor(rawCatColor, dark)
     val softBg = Color(rawCatColor).copy(alpha = if (dark) 0.24f else 0.15f)
     val isTransfer = Formatters.isTransferCategory(row.topCategory?.name)
-    val avatarShape = if (isTransfer) MaterialShapes.Clover4Leaf.toShape() else MaterialShapes.Cookie9Sided.toShape()
+    val avatarShape = if (isTransfer) {
+        MaterialShapes.Clover4Leaf.toShape()
+    } else {
+        expressiveAvatarShape(row.topCategory?.name ?: merchant)
+    }
 
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),

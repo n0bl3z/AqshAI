@@ -15,13 +15,15 @@
     <string name="title_settings">Настройки</string>
     <string name="title_recurring">Регулярные платежи</string>
     <string name="title_goals">Цели накоплений</string>
+    <string name="title_accounts">Счета и карты</string>
     <string name="title_chat">ИИ-помощник</string>
     <string name="title_profile">Профиль</string>
 
     <!-- Main / Home screen -->
     <string name="label_income">Доход</string>
     <string name="label_spent">Расход</string>
-    <string name="label_balance">Остаток за месяц</string>
+    <string name="label_total_balance">Общий баланс</string>
+    <string name="label_month_summary">За месяц</string>
     <string name="label_insights">Совет ИИ</string>
     <string name="label_ask_ai_short">Спросить ИИ</string>
     <string name="section_recent_receipts">Последние чеки</string>
@@ -85,6 +87,45 @@
     <string name="profile_row_recurring_sub">Подписки, аренда и зарплата</string>
     <string name="profile_row_goals">Цели накоплений</string>
     <string name="profile_row_goals_sub">Копилка с прогрессом и сроками</string>
+    <string name="profile_row_accounts">Счета и карты</string>
+
+    <!-- Accounts & Transfers -->
+    <string name="section_accounts">Счета</string>
+    <string name="action_add_account">Добавить счёт</string>
+    <string name="action_transfer">Перевод</string>
+    <string name="sheet_account_new">Новый счёт</string>
+    <string name="sheet_account_edit">Редактировать счёт</string>
+    <string name="hint_account_name">Название счёта (Kaspi Gold, Наличные…)</string>
+    <string name="label_account_type">Тип счёта</string>
+    <string name="account_type_cash">Наличные</string>
+    <string name="account_type_card">Карта</string>
+    <string name="account_type_deposit">Вклад</string>
+    <string name="label_bank">Банк</string>
+    <string name="bank_other">Другой</string>
+    <string name="hint_bank_custom">Название банка</string>
+    <string name="hint_card_last4">Последние 4 цифры карты (необязательно)</string>
+    <string name="error_card_last4">Введите ровно 4 цифры или оставьте пустым</string>
+    <string name="hint_initial_balance">Начальный баланс</string>
+    <string name="label_account">Счёт</string>
+    <string name="label_default_account_badge">Основной</string>
+    <string name="dialog_delete_account_title">Удалить счёт «%1$s»?</string>
+    <string name="dialog_delete_account_body">Операции перейдут в Общий счёт. Переводы с этим счётом будут удалены.</string>
+    <string name="toast_account_saved">Счёт сохранён</string>
+    <string name="toast_account_deleted">Счёт удалён</string>
+    <string name="sheet_transfer_title">Перевод между счетами</string>
+    <string name="label_transfer_from">Откуда</string>
+    <string name="label_transfer_to">Куда</string>
+    <string name="hint_transfer_note">Комментарий (необязательно)</string>
+    <string name="error_transfer_same_account">Выберите разные счета</string>
+    <string name="toast_transfer_saved">Перевод записан</string>
+    <string name="section_recent_transfers">Последние переводы</string>
+    <string name="dialog_delete_transfer_title">Удалить перевод?</string>
+    <string name="toast_transfer_deleted">Перевод удалён</string>
+    <string name="chip_charged_from_account">Списано со счёта %1$s</string>
+    <string name="chip_credited_to_account">Зачислено на счёт %1$s</string>
+    <string name="dialog_bank_account_title">Добавить счёт %1$s?</string>
+    <string name="dialog_bank_account_body">Чек %1$s. Добавить счёт %2$s?</string>
+    <string name="action_to_common_account">В общий счёт</string>
     <string name="recurring_expenses_group">Расходы</string>
     <string name="recurring_incomes_group">Доходы</string>
     <string name="recurring_monthly_total">В месяц: %1$s</string>
@@ -265,7 +306,6 @@
     <string name="dialog_currency_title">Валюта по умолчанию</string>
     <string name="hint_custom_currency">Другой код (ISO, например TRY)</string>
     <string name="toast_currency_saved">Валюта обновлена: %1$s</string>
-    <string name="dialog_about_title">AqshAI</string>
     <string name="dialog_about_body">Версия %1$s\n\nУмный учёт чеков и личного бюджета:\n• Распознавание фото, PDF и QR-кодов офлайн (Tesseract + ZXing)\n• Локальный обучаемый ИИ или подключение любого OpenAI-совместимого API\n• Все чеки и финансовые данные хранятся на вашем устройстве.</string>
 
     <!-- Categories screen -->

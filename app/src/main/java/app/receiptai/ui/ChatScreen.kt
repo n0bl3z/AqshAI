@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -186,6 +187,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 @Composable
 fun ChatScreen(
     dataVersion: Long,
+    floatingBarVisible: Boolean = true,
     viewModel: ChatViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -224,7 +226,7 @@ fun ChatScreen(
         TopAppBar(
             title = {
                 Column {
-                    Text(stringResource(R.string.title_chat), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.title_chat), style = MaterialTheme.typography.headlineSmall)
                     if (state.subtitle.isNotEmpty()) {
                         Text(
                             state.subtitle,
@@ -236,8 +238,9 @@ fun ChatScreen(
             },
             actions = {
                 if (!isEmpty) {
-                    IconButton(onClick = { showClearDialog = true }) {
-                        Icon(
+                    Box(modifier = Modifier.padding(end = 8.dp)) {
+                        TonalRoundIconButton(
+                            onClick = { showClearDialog = true },
                             imageVector = Icons.Rounded.Delete,
                             contentDescription = stringResource(R.string.chat_clear),
                         )
@@ -259,17 +262,12 @@ fun ChatScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(68.dp)
+                            .size(84.dp)
                             .clip(MaterialShapes.SoftBurst.toShape())
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sparkle),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(32.dp),
-                        )
+                        AqshLogo(size = 56.dp)
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
@@ -324,7 +322,11 @@ fun ChatScreen(
         }
 
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column {
+            Column(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = if (floatingBarVisible) 92.dp else 4.dp),
+            ) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier

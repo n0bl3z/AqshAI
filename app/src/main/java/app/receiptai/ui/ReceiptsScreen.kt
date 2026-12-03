@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -108,21 +109,33 @@ fun ReceiptsScreen(dataVersion: Long, onOpenReceipt: (Long) -> Unit, onBack: () 
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("Все чеки") },
+                title = {
+                    Text(
+                        text = "Все чеки",
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Назад") }
+                    Box(modifier = Modifier.padding(start = 8.dp)) {
+                        TonalRoundIconButton(
+                            onClick = onBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Назад",
+                        )
+                    }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        searchOpen = !searchOpen
-                        if (!searchOpen && query.isNotEmpty()) {
-                            query = ""
-                            gridState.requestScrollToItem(0)
-                        }
-                    }) {
-                        Icon(
-                            if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                            if (searchOpen) "Закрыть поиск" else "Поиск по продавцу",
+                    Box(modifier = Modifier.padding(end = 8.dp)) {
+                        TonalRoundIconButton(
+                            onClick = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen && query.isNotEmpty()) {
+                                    query = ""
+                                    gridState.requestScrollToItem(0)
+                                }
+                            },
+                            imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (searchOpen) "Закрыть поиск" else "Поиск по продавцу",
                         )
                     }
                 },
@@ -306,14 +319,26 @@ private fun GalleryCard(entry: GalleryReceipt, fallbackCurrency: String, onOpenR
     val receipt = entry.receipt
     val merchant = receipt.merchant.ifBlank { "Без названия" }
     val colors = MaterialTheme.colorScheme
-    Card(onClick = { onOpenReceipt(receipt.id) }, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = { onOpenReceipt(receipt.id) },
+        shape = RoundedCornerShape(26.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        val photoMask = expressivePhotoShape(receipt.id)
         Box(
-            Modifier.fillMaxWidth().height(108.dp).background(colors.surfaceContainerHighest),
+            Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .background(colors.surfaceContainerHighest)
+                .padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (receipt.source == Source.MANUAL && receipt.fileUri.isNullOrBlank()) {
                 Box(
-                    Modifier.size(56.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(colors.primaryContainer),
+                    Modifier
+                        .size(64.dp)
+                        .clip(expressiveAvatarShape(merchant))
+                        .background(colors.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(Formatters.merchantInitial(receipt.merchant), color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleLarge)
@@ -331,7 +356,9 @@ private fun GalleryCard(entry: GalleryReceipt, fallbackCurrency: String, onOpenR
                     model = receipt.fileUri?.toUri(),
                     contentDescription = "Фото чека",
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(photoMask),
                 )
             }
         }

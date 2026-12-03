@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ElevatedCard
@@ -46,6 +47,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -227,11 +229,17 @@ fun GoalsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            MediumTopAppBar(
-                title = { Text(stringResource(R.string.title_goals)) },
+            LargeTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.title_goals),
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
+                    Box(modifier = Modifier.padding(start = 8.dp)) {
+                        TonalRoundIconButton(
+                            onClick = onBack,
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
                         )
@@ -246,6 +254,9 @@ fun GoalsScreen(
                     editingGoal = null
                     showEditorSheet = true
                 },
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary,
+                shape = RoundedCornerShape(22.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -536,6 +547,7 @@ private fun GoalCard(
             ) {
                 FilledTonalButton(
                     onClick = onDeposit,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.action_goal_deposit))
@@ -543,6 +555,7 @@ private fun GoalCard(
                 OutlinedButton(
                     onClick = onWithdraw,
                     enabled = goal.savedCents > 0L,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.action_goal_withdraw))
@@ -787,21 +800,16 @@ private fun GoalAdjustSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    selected = !isWithdraw,
-                    onClick = { isWithdraw = false },
-                    label = { Text(stringResource(R.string.action_goal_deposit)) },
-                )
-                SegmentedButton(
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    selected = isWithdraw,
-                    onClick = { isWithdraw = true },
-                    enabled = goal.savedCents > 0L,
-                    label = { Text(stringResource(R.string.action_goal_withdraw)) },
-                )
-            }
+            ConnectedChoiceGroup(
+                options = listOf(
+                    false to stringResource(R.string.action_goal_deposit),
+                    true to stringResource(R.string.action_goal_withdraw),
+                ),
+                selected = isWithdraw,
+                onSelect = { next ->
+                    if (!next || goal.savedCents > 0L) isWithdraw = next
+                },
+            )
 
             OutlinedTextField(
                 value = amountText,

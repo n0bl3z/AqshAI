@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -90,18 +92,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -120,6 +127,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.receiptai.R
+import app.receiptai.data.AccountBalance
 import app.receiptai.ui.camera.rememberReceiptScanner
 
 object Routes {
@@ -132,6 +140,7 @@ object Routes {
     const val CATEGORIES = "categories"
     const val RECURRING = "recurring"
     const val GOALS = "goals"
+    const val ACCOUNTS = "accounts"
     const val SETTINGS = "settings"
 
     fun receipt(receiptId: Long): String = "receipt/$receiptId"
@@ -215,40 +224,10 @@ fun ReceiptApp(appViewModel: AppViewModel) {
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = if (showBottomBar) Modifier.padding(bottom = 8.dp) else Modifier,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = if (showBottomBar) 104.dp else 12.dp),
                 )
-            },
-            bottomBar = {
-                if (showBottomBar) {
-                    // 5-slot NavigationBar: 2 tabs, centered gap for the morphing "+" FAB, 2 tabs
-                    NavigationBar {
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.HOME,
-                            onClick = { navigateTopTab(Routes.HOME) },
-                            icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                            label = { Text(stringResource(R.string.nav_home), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.ANALYTICS,
-                            onClick = { navigateTopTab(Routes.ANALYTICS) },
-                            icon = { Icon(painterResource(R.drawable.ic_nav_analytics), contentDescription = null) },
-                            label = { Text(stringResource(R.string.nav_analytics), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                        Spacer(modifier = Modifier.width(72.dp))
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.CHAT,
-                            onClick = { navigateTopTab(Routes.CHAT) },
-                            icon = { Icon(painterResource(R.drawable.ic_nav_chat), contentDescription = null) },
-                            label = { Text(stringResource(R.string.nav_chat), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.PROFILE,
-                            onClick = { navigateTopTab(Routes.PROFILE) },
-                            icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                            label = { Text(stringResource(R.string.nav_profile), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
-                }
             },
         ) { innerPadding ->
             NavHost(
@@ -257,7 +236,6 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    // The bottom bar already covers the gesture bar; inner screen Scaffolds must not pad it again.
                     .consumeWindowInsets(innerPadding),
             ) {
                 composable(Routes.HOME) {
@@ -273,6 +251,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                         onOpenCategories = { navController.navigate(Routes.CATEGORIES) },
                         onOpenRecurring = { navController.navigate(Routes.RECURRING) },
                         onOpenGoals = { navController.navigate(Routes.GOALS) },
+                        onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
                     )
                 }
                 composable(Routes.ANALYTICS) {
@@ -288,17 +267,26 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                 composable(Routes.CHAT) {
                     ChatScreen(
                         dataVersion = appState.dataVersion,
+                        floatingBarVisible = showBottomBar,
                     )
                 }
                 composable(Routes.PROFILE) {
                     ProfileScreen(
                         dataVersion = appState.dataVersion,
+                        onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
                         onOpenAllReceipts = { navController.navigate(Routes.RECEIPTS) },
                         onOpenRecurring = { navController.navigate(Routes.RECURRING) },
                         onOpenGoals = { navController.navigate(Routes.GOALS) },
                         onOpenCategories = { navController.navigate(Routes.CATEGORIES) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onCurrencyChanged = { appViewModel.bumpDataVersion() },
+                    )
+                }
+                composable(Routes.ACCOUNTS) {
+                    AccountsScreen(
+                        dataVersion = appState.dataVersion,
+                        onBack = { navController.popBackStack() },
+                        onDataChanged = { appViewModel.bumpDataVersion() },
                     )
                 }
                 composable(Routes.RECEIPTS) {
@@ -356,6 +344,18 @@ fun ReceiptApp(appViewModel: AppViewModel) {
             }
         }
 
+        // Floating pill bottom navigation bar (detached 16dp from edges, inspired by your-mix.png)
+        if (showBottomBar) {
+            FloatingPillNavBar(
+                currentRoute = currentRoute,
+                onSelectRoute = ::navigateTopTab,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+
         // Scrim behind the expanded centered "+" menu so tapping outside dismisses cleanly
         AnimatedVisibility(
             visible = showBottomBar && fabMenuExpanded,
@@ -366,7 +366,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f))
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.38f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -375,7 +375,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
             )
         }
 
-        // Horizontally centered morphing "+" FloatingActionButtonMenu sitting cleanly over the NavigationBar center gap
+        // Oversized vibrant contrasting "+" FloatingActionButtonMenu breaking out of the floating pill bar
         if (showBottomBar) {
             FloatingActionButtonMenu(
                 expanded = fabMenuExpanded,
@@ -383,7 +383,7 @@ fun ReceiptApp(appViewModel: AppViewModel) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
+                    .padding(bottom = 26.dp),
                 button = {
                     MorphingCenterFab(
                         expanded = fabMenuExpanded,
@@ -468,10 +468,12 @@ fun ReceiptApp(appViewModel: AppViewModel) {
         AddExpenseBottomSheet(
             initialDateMillis = Formatters.defaultDateInMonth(appState.selectedMonth),
             categories = appState.expenseCategories,
+            accounts = appState.accounts,
+            initialAccountId = appState.defaultAccountId,
             saving = appState.savingQuickExpense,
             onDismiss = { appViewModel.dismissAddExpenseSheet() },
-            onSave = { dateMillis, cents, description, category ->
-                appViewModel.saveQuickExpense(dateMillis, cents, description, category)
+            onSave = { dateMillis, cents, description, category, accountId ->
+                appViewModel.saveQuickExpense(dateMillis, cents, description, category, accountId)
             },
         )
     }
@@ -480,10 +482,12 @@ fun ReceiptApp(appViewModel: AppViewModel) {
         AddIncomeBottomSheet(
             initialDateMillis = Formatters.defaultDateInMonth(appState.selectedMonth),
             categories = appState.incomeCategories,
+            accounts = appState.accounts,
+            initialAccountId = appState.defaultAccountId,
             saving = appState.savingQuickIncome,
             onDismiss = { appViewModel.dismissAddIncomeDialog() },
-            onSave = { dateMillis, cents, note, category ->
-                appViewModel.saveIncome(dateMillis, cents, note, category)
+            onSave = { dateMillis, cents, note, category, accountId ->
+                appViewModel.saveIncome(dateMillis, cents, note, category, accountId)
             },
         )
     }
@@ -542,6 +546,128 @@ fun ReceiptApp(appViewModel: AppViewModel) {
     }
 }
 
+@Composable
+private fun FloatingPillNavBar(
+    currentRoute: String?,
+    onSelectRoute: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 3.dp,
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(68.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FloatingPillNavItem(
+                label = stringResource(R.string.nav_home),
+                selected = currentRoute == Routes.HOME,
+                iconVector = Icons.Rounded.Home,
+                onClick = { onSelectRoute(Routes.HOME) },
+                modifier = Modifier.weight(1f),
+            )
+            FloatingPillNavItem(
+                label = stringResource(R.string.nav_analytics),
+                selected = currentRoute == Routes.ANALYTICS,
+                iconPainter = painterResource(R.drawable.ic_nav_analytics),
+                onClick = { onSelectRoute(Routes.ANALYTICS) },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(76.dp))
+            FloatingPillNavItem(
+                label = stringResource(R.string.nav_chat),
+                selected = currentRoute == Routes.CHAT,
+                iconPainter = painterResource(R.drawable.ic_nav_chat),
+                onClick = { onSelectRoute(Routes.CHAT) },
+                modifier = Modifier.weight(1f),
+            )
+            FloatingPillNavItem(
+                label = stringResource(R.string.nav_profile),
+                selected = currentRoute == Routes.PROFILE,
+                iconVector = Icons.Rounded.Person,
+                onClick = { onSelectRoute(Routes.PROFILE) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun FloatingPillNavItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconVector: ImageVector? = null,
+    iconPainter: Painter? = null,
+) {
+    val indicatorColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "nav_pill_bg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "nav_pill_fg",
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(56.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
+                contentDescription = label
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(indicatorColor)
+                .padding(horizontal = 16.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (iconVector != null) {
+                Icon(
+                    imageVector = iconVector,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            } else if (iconPainter != null) {
+                Icon(
+                    painter = iconPainter,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MorphingCenterFab(
@@ -568,13 +694,14 @@ private fun MorphingCenterFab(
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "fab_icon_rot",
     )
+    // Contrasting vibrant tertiary role (like the coral/salmon primary CTAs in the references)
     val containerColor by animateColorAsState(
-        targetValue = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+        targetValue = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "fab_container_color",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (expanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+        targetValue = if (expanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onTertiary,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "fab_content_color",
     )
@@ -600,7 +727,7 @@ private fun MorphingCenterFab(
     val morphShape = remember(morph, morphProgress) { MorphPolygonShape(morph, morphProgress) }
 
     Box(
-        modifier = Modifier.size(60.dp),
+        modifier = Modifier.size(68.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -608,9 +735,9 @@ private fun MorphingCenterFab(
             shape = morphShape,
             color = containerColor,
             contentColor = contentColor,
-            shadowElevation = 6.dp,
+            shadowElevation = 10.dp,
             modifier = Modifier
-                .size(58.dp)
+                .size(66.dp)
                 .graphicsLayer { rotationZ = idleRotation }
                 .semantics {
                     role = Role.Button
@@ -623,7 +750,7 @@ private fun MorphingCenterFab(
                     imageVector = if (morphProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add,
                     contentDescription = null,
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(28.dp)
                         .graphicsLayer { rotationZ = -idleRotation + iconRotation },
                 )
             }
@@ -648,18 +775,21 @@ private class MorphPolygonShape(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddExpenseBottomSheet(
     initialDateMillis: Long,
     categories: List<String>,
+    accounts: List<AccountBalance>,
+    initialAccountId: Long,
     saving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (dateMillis: Long, amountCents: Long, description: String, category: String) -> Unit,
+    onSave: (dateMillis: Long, amountCents: Long, description: String, category: String, accountId: Long) -> Unit,
 ) {
     var amountText by remember { mutableStateOf("") }
     var descriptionText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("") } // "" = Авто
+    var selectedAccountId by remember(initialAccountId) { mutableLongStateOf(initialAccountId) }
     var selectedDateMillis by remember { mutableLongStateOf(initialDateMillis) }
     var amountError by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -709,6 +839,20 @@ fun AddExpenseBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (accounts.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.label_account),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AccountSelectorRow(
+                    accounts = accounts,
+                    selectedAccountId = selectedAccountId,
+                    onSelect = { selectedAccountId = it },
+                    enabled = !saving,
+                )
+            }
+
             Text(
                 text = stringResource(R.string.hint_item_category),
                 style = MaterialTheme.typography.labelLarge,
@@ -738,7 +882,7 @@ fun AddExpenseBottomSheet(
             OutlinedButton(
                 onClick = { showDatePicker = true },
                 enabled = !saving,
-                shape = RoundedCornerShape(16.dp),
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -752,10 +896,11 @@ fun AddExpenseBottomSheet(
                     if (cents <= 0L) {
                         amountError = true
                     } else {
-                        onSave(selectedDateMillis, cents, descriptionText, selectedCategory)
+                        onSave(selectedDateMillis, cents, descriptionText, selectedCategory, selectedAccountId)
                     }
                 },
                 enabled = !saving,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -800,18 +945,21 @@ fun AddExpenseBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddIncomeBottomSheet(
     initialDateMillis: Long,
     categories: List<String>,
+    accounts: List<AccountBalance>,
+    initialAccountId: Long,
     saving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (dateMillis: Long, amountCents: Long, note: String, category: String) -> Unit,
+    onSave: (dateMillis: Long, amountCents: Long, note: String, category: String, accountId: Long) -> Unit,
 ) {
     var amountText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("") } // "" = Авто
+    var selectedAccountId by remember(initialAccountId) { mutableLongStateOf(initialAccountId) }
     var selectedDateMillis by remember { mutableLongStateOf(initialDateMillis) }
     var amountError by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -860,6 +1008,20 @@ fun AddIncomeBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (accounts.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.label_account),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AccountSelectorRow(
+                    accounts = accounts,
+                    selectedAccountId = selectedAccountId,
+                    onSelect = { selectedAccountId = it },
+                    enabled = !saving,
+                )
+            }
+
             Text(
                 text = stringResource(R.string.hint_item_category),
                 style = MaterialTheme.typography.labelLarge,
@@ -889,7 +1051,7 @@ fun AddIncomeBottomSheet(
             OutlinedButton(
                 onClick = { showDatePicker = true },
                 enabled = !saving,
-                shape = RoundedCornerShape(16.dp),
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -902,10 +1064,11 @@ fun AddIncomeBottomSheet(
                     if (cents <= 0L) {
                         amountError = true
                     } else {
-                        onSave(selectedDateMillis, cents, noteText, selectedCategory)
+                        onSave(selectedDateMillis, cents, noteText, selectedCategory, selectedAccountId)
                     }
                 },
                 enabled = !saving,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),

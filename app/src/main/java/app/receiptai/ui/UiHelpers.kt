@@ -63,6 +63,9 @@ object DraftStore {
             .put("raw", r.rawText)
             .put("warning", r.warning)
             .put("isIncome", r.isIncome)
+            .put("bank", r.bank)
+            .put("cardLast4", r.cardLast4)
+            .put("accountId", r.accountId)
             .put("items", items)
             .put("source", source)
             .put("fileUri", fileUri ?: JSONObject.NULL)
@@ -92,6 +95,9 @@ object DraftStore {
                 items = items,
                 warning = j.optString("warning"),
                 isIncome = j.optBoolean("isIncome", false),
+                bank = j.optString("bank"),
+                cardLast4 = j.optString("cardLast4"),
+                accountId = j.optLong("accountId", 0L),
             ),
             j.optString("source", Source.MANUAL),
             if (j.isNull("fileUri")) null else j.optString("fileUri"),
