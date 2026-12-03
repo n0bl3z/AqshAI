@@ -286,6 +286,7 @@ fun AnalyticsScreen(
     selectedMonth: YearMonth,
     dataVersion: Long,
     onShiftMonth: (Long) -> Unit,
+    onOpenMonthPicker: () -> Unit,
     onAddIncome: () -> Unit,
     onDataChanged: () -> Unit,
     viewModel: AnalyticsViewModel = viewModel(),
@@ -320,6 +321,7 @@ fun AnalyticsScreen(
                         month = selectedMonth,
                         onPrev = { onShiftMonth(-1) },
                         onNext = { onShiftMonth(1) },
+                        onPickMonth = onOpenMonthPicker,
                     )
                 },
                 scrollBehavior = scrollBehavior,

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -137,6 +138,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 @Composable
 fun ProfileScreen(
     dataVersion: Long,
+    onOpenAllReceipts: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenSettings: () -> Unit,
     onCurrencyChanged: () -> Unit,
@@ -237,6 +239,30 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column {
+                        ListItem(
+                            modifier = Modifier.clickable(onClick = onOpenAllReceipts),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(badgeShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.List,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                            headlineContent = { Text(stringResource(R.string.profile_row_all_receipts)) },
+                            supportingContent = { Text(stringResource(R.string.profile_row_all_receipts_sub, state.receiptsCount)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         ListItem(
                             modifier = Modifier.clickable(onClick = onOpenCategories),
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
