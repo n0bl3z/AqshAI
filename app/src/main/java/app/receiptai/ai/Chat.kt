@@ -2,7 +2,13 @@ package app.receiptai.ai
 
 import app.receiptai.data.CategorySum
 import java.math.BigDecimal
-import java.util.Calendar
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.TemporalAdjusters.previousOrSame
 import java.util.Locale
 
 internal data class ChatPeriod(val from: Long, val to: Long, val label: String, val days: Int = 0)
@@ -17,55 +23,40 @@ private val namedMonth = Regex("""(?<!\p{L})(${months.joinToString("|") { it.sec
 private val previousMonth = Regex("""(?<!\p{L})(?:прошл|предыдущ)(?:ый|ий|ом|ем|ого|его) месяц\p{L}*""")
 private val comparison = Regex("""сравн|разниц|больше ли|меньше ли|больше.{0,24}чем|меньше.{0,24}чем|чем в прошл""")
 
-internal fun monthPeriod(now: Calendar, offset: Int = 0): ChatPeriod {
-    val start = (now.clone() as Calendar).midnight().apply {
-        set(Calendar.DAY_OF_MONTH, 1)
-        add(Calendar.MONTH, offset)
-    }
-    val label = "${months[start.get(Calendar.MONTH)].first} ${start.get(Calendar.YEAR)} г."
-    return start.period(Calendar.MONTH, 1, label)
-}
+internal fun monthPeriod(now: ZonedDateTime, offset: Int = 0): ChatPeriod =
+    YearMonth.from(now).plusMonths(offset.toLong()).period(now.zone)
 
-internal fun chatPeriod(question: String, now: Calendar): ChatPeriod {
+internal fun chatPeriod(question: String, now: ZonedDateTime): ChatPeriod {
     val text = question.normalized()
-    if ("сегодня" in text) return (now.clone() as Calendar).midnight().period(Calendar.DAY_OF_MONTH, 1, "сегодня")
+    val today = now.toLocalDate()
+    if ("сегодня" in text) return today.days(now.zone, 1, "сегодня")
     if ("на этой неделе" in text || "за эту неделю" in text) {
-        val monday = (now.clone() as Calendar).midnight().apply {
-            add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
-        }
-        return monday.period(Calendar.DAY_OF_MONTH, 7, "эту неделю")
+        return today.with(previousOrSame(DayOfWeek.MONDAY)).days(now.zone, 7, "эту неделю")
     }
     namedMonth.find(text)?.let { match ->
-        val month = months.indexOfFirst { Regex(it.second).matches(match.groupValues[1]) }
-        val start = (now.clone() as Calendar).apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.MONTH, month)
-            val year = match.groupValues[2].toIntOrNull()
-            if (year != null) set(Calendar.YEAR, year)
-            else if (month > now.get(Calendar.MONTH)) add(Calendar.YEAR, -1)
-        }
-        return monthPeriod(start)
+        val month = months.indexOfFirst { Regex(it.second).matches(match.groupValues[1]) } + 1
+        val year = match.groupValues[2].toIntOrNull() ?: (if (month > now.monthValue) now.year - 1 else now.year)
+        return YearMonth.of(year, month).period(now.zone)
     }
     return monthPeriod(now, if (previousMonth.containsMatchIn(text) && !comparison.containsMatchIn(text)) -1 else 0)
 }
 
-private fun Calendar.midnight() = apply {
-    set(Calendar.HOUR_OF_DAY, 0)
-    set(Calendar.MINUTE, 0)
-    set(Calendar.SECOND, 0)
-    set(Calendar.MILLISECOND, 0)
-}
+private fun YearMonth.period(zone: ZoneId): ChatPeriod = ChatPeriod(
+    atDay(1).millis(zone),
+    plusMonths(1).atDay(1).millis(zone),
+    "${months[monthValue - 1].first} $year г.",
+)
 
-private fun Calendar.period(field: Int, amount: Int, label: String): ChatPeriod {
-    val end = (clone() as Calendar).apply { add(field, amount) }
-    return ChatPeriod(timeInMillis, end.timeInMillis, label, if (field == Calendar.DAY_OF_MONTH) amount else 0)
-}
+private fun LocalDate.days(zone: ZoneId, count: Int, label: String) =
+    ChatPeriod(millis(zone), plusDays(count.toLong()).millis(zone), label, count)
 
-internal fun previousChatPeriod(period: ChatPeriod, now: Calendar): ChatPeriod {
-    val start = (now.clone() as Calendar).apply { timeInMillis = period.from }
+private fun LocalDate.millis(zone: ZoneId) = atStartOfDay(zone).toInstant().toEpochMilli()
+
+internal fun previousChatPeriod(period: ChatPeriod, now: ZonedDateTime): ChatPeriod {
+    val start = Instant.ofEpochMilli(period.from).atZone(now.zone)
     if (period.days == 0) return monthPeriod(start, -1)
-    start.add(Calendar.DAY_OF_MONTH, -period.days)
-    return start.period(Calendar.DAY_OF_MONTH, period.days, if (period.days == 1) "вчера" else "прошлую неделю")
+    val label = if (period.days == 1) "вчера" else "прошлую неделю"
+    return start.toLocalDate().minusDays(period.days.toLong()).days(now.zone, period.days, label)
 }
 
 private fun String.normalized() = lowercase(Locale.ROOT).replace('ё', 'е')

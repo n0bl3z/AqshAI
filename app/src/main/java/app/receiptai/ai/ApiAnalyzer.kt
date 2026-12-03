@@ -1,38 +1,86 @@
 package app.receiptai.ai
 
 import android.content.SharedPreferences
-import android.util.Base64
+import java.util.Base64
 import app.receiptai.core.ParsedReceipt
 import app.receiptai.core.Prefs
 import java.math.BigDecimal
 import java.io.IOException
 import java.net.ConnectException
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.net.URL
 import java.util.Locale
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+private val apiJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+}
+
+@Serializable
+internal data class ApiMessage(val role: String, val content: JsonElement) {
+    constructor(role: String, content: String) : this(role, JsonPrimitive(content))
+}
+
+@Serializable
+private data class CompletionRequest(
+    val model: String,
+    val messages: List<ApiMessage>,
+    val response_format: ResponseFormat? = null,
+)
+
+@Serializable private data class ResponseFormat(val type: String)
+@Serializable private data class CompletionResponse(val choices: List<CompletionChoice> = emptyList())
+@Serializable private data class CompletionChoice(val message: CompletionMessage? = null)
+@Serializable private data class CompletionMessage(val content: JsonElement? = null)
+@Serializable private data class VisionPart(val type: String, val text: String? = null, val image_url: ImageUrl? = null)
+@Serializable private data class ImageUrl(val url: String)
+
+private val apiClient = OkHttpClient.Builder()
+    .connectTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(90, TimeUnit.SECONDS)
+    .writeTimeout(90, TimeUnit.SECONDS)
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .retryOnConnectionFailure(false)
+    .build()
+private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
 internal fun mapApiReceipt(
-    json: JSONObject,
+    json: JsonObject,
     rawText: String,
     categorize: (String, String) -> String,
 ): ParsedReceipt? {
     val merchant = json.text("merchant") ?: return null
-    if (!json.isNull("date") && json.opt("date") !is String) return null
-    if (!json.isNull("currency") && json.opt("currency") !is String) return null
+    for (field in listOf("date", "currency")) {
+        val value = json[field]
+        if (value != null && value != JsonNull && (value as? JsonPrimitive)?.isString != true) return null
+    }
     val date = json.text("date")?.let { parseReceiptDate(it) ?: return null } ?: 0L
     val total = json.money("total") ?: return null
     val currency = json.text("currency")?.uppercase(Locale.ROOT).orEmpty()
     if (currency.isNotEmpty() && !Regex("[A-Z]{3}").matches(currency)) return null
-    val rows = json.optJSONArray("items") ?: return null
+    val rows = json["items"] as? JsonArray ?: return null
     val items = mutableListOf<ParsedReceipt.Item>()
     var itemsTotal = 0L
-    for (index in 0 until rows.length()) {
-        val row = rows.optJSONObject(index) ?: return null
+    for (element in rows) {
+        val row = element as? JsonObject ?: return null
         val name = row.text("name") ?: return null
         val qty = row.number("qty")?.toDouble()?.takeIf { it.isFinite() && it > 0 } ?: return null
         val sum = row.money("sum") ?: return null
@@ -44,15 +92,15 @@ internal fun mapApiReceipt(
     return ParsedReceipt(merchant, date, total, currency, rawText, items)
 }
 
-internal fun JSONObject.text(key: String): String? =
-    (opt(key) as? String)?.trim()?.takeIf(String::isNotEmpty)
+internal fun JsonElement?.text(): String? = (this as? JsonPrimitive)
+    ?.takeIf { it.isString }?.content?.trim()?.takeIf(String::isNotEmpty)
 
-internal fun JSONObject.money(key: String): Long? = number(key)?.toCents()
+private fun JsonObject.text(key: String): String? = this[key].text()
+private fun JsonObject.money(key: String): Long? = number(key)?.toCents()
 
-private fun JSONObject.number(key: String): BigDecimal? {
-    val value = opt(key)
-    if (value !is String && value !is Number) return null
-    val text = value.toString().trim()
+private fun JsonObject.number(key: String): BigDecimal? {
+    val value = this[key] as? JsonPrimitive ?: return null
+    val text = value.content.trim()
     if (text.length > 64 || !apiNumber.matches(text)) return null
     return text.replace(',', '.').toBigDecimalOrNull()
 }
@@ -74,61 +122,50 @@ internal fun requestApiReceipt(
         При неизвестных дате или валюте верни пустую строку. Фискальный QR может уточнить итог и дату.
         Выбери категорию из переданного списка, если она подходит. Иначе придумай краткое русское название.
     """.trimIndent()
-    val text = JSONObject().put("categories", JSONArray(categories)).put("ocr_text", rawText).toString()
+    val text = buildJsonObject {
+        put("categories", apiJson.encodeToJsonElement(categories))
+        put("ocr_text", rawText)
+    }.toString()
     val content = if (jpeg != null && prefs.getBoolean(Prefs.API_VISION, false)) {
-        val image = "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP)
-        JSONArray()
-            .put(JSONObject().put("type", "text").put("text", text))
-            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
-    } else text
+        val image = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)
+        apiJson.encodeToJsonElement(listOf(VisionPart("text", text = text), VisionPart("image_url", image_url = ImageUrl(image))))
+    } else JsonPrimitive(text)
     val response = requestJson(prefs, system, content) ?: return null
     return mapApiReceipt(response, rawText, categorize) ?: throw ApiFailure("модель вернула чек в неверном формате")
 }
 
 /** null only when API mode is off; any API failure throws with a short Russian reason. */
-internal fun requestJson(prefs: SharedPreferences, system: String, content: Any): JSONObject? {
-    val answer = requestCompletion(prefs, JSONArray().put(apiMessage("system", system))
-        .put(apiMessage("user", content)), json = true) ?: return null
+internal fun requestJson(prefs: SharedPreferences, system: String, content: JsonElement): JsonObject? {
+    val answer = requestCompletion(prefs, listOf(ApiMessage("system", system), ApiMessage("user", content)), json = true)
+        ?: return null
+    return parseCompletionJson(answer)
+}
+
+internal fun parseCompletionJson(answer: String): JsonObject {
     // Local models often ignore response_format and wrap the JSON in fences or prose.
     val start = answer.indexOf('{')
     val end = answer.lastIndexOf('}')
     if (start < 0 || end < start) throw ApiFailure("модель ответила не JSON")
-    return JSONObject(answer.substring(start, end + 1))
+    return apiJson.decodeFromString(answer.substring(start, end + 1))
 }
 
-internal fun apiMessage(role: String, content: Any): JSONObject =
-    JSONObject().put("role", role).put("content", content)
-
-internal fun requestCompletion(prefs: SharedPreferences, messages: JSONArray, json: Boolean = false): String? {
+internal fun requestCompletion(prefs: SharedPreferences, messages: List<ApiMessage>, json: Boolean = false): String? {
     if (prefs.getString(Prefs.AI_MODE, Prefs.MODE_LOCAL) != Prefs.MODE_API) return null
-    val key = prefs.getString(Prefs.API_KEY, "").orEmpty().trim() // empty is valid: Ollama/LM Studio need no key
+    val key = prefs.getString(Prefs.API_KEY, "").orEmpty().trim() // Ollama and LM Studio may need no API key.
     val url = prefs.getString(Prefs.API_URL, Prefs.DEF_API_URL).orEmpty().trim().trimEnd('/')
     val model = prefs.getString(Prefs.API_MODEL, Prefs.DEF_API_MODEL).orEmpty().trim()
     if (model.isEmpty()) throw ApiFailure("не указана модель")
-    val request = JSONObject().put("model", model).put("messages", messages)
-    if (json) request.put("response_format", JSONObject().put("type", "json_object"))
+    val endpoint = "$url/chat/completions".toHttpUrlOrNull() ?: throw ApiFailure("неверный адрес API")
+    val body = CompletionRequest(model, messages, if (json) ResponseFormat("json_object") else null)
 
-    val endpoint = try { URL("$url/chat/completions") } catch (_: Exception) { null }
-    if (endpoint == null || endpoint.protocol !in listOf("http", "https")) throw ApiFailure("неверный адрес API")
-    val connection = endpoint.openConnection() as HttpURLConnection
-    try {
-        connection.requestMethod = "POST"
-        connection.connectTimeout = 30_000
-        connection.readTimeout = 90_000 // vision models on a home PC can be slow
-        connection.instanceFollowRedirects = false
-        connection.doOutput = true
-        if (key.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $key")
-        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        val bytes = request.toString().toByteArray(Charsets.UTF_8)
-        connection.setFixedLengthStreamingMode(bytes.size)
-        connection.outputStream.use { it.write(bytes) }
-        val code = connection.responseCode
-        if (code !in 200..299) throw apiStatusError(code)
-        val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        return JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-            ?.text("content") ?: throw ApiFailure("пустой ответ модели")
-    } finally {
-        connection.disconnect()
+    val request = Request.Builder().url(endpoint)
+        .post(apiJson.encodeToString(body).toRequestBody(jsonMediaType))
+        .apply { if (key.isNotEmpty()) header("Authorization", "Bearer $key") }
+        .build()
+    apiClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) throw apiStatusError(response.code)
+        return apiJson.decodeFromString<CompletionResponse>(response.body.string())
+            .choices.firstOrNull()?.message?.content.text() ?: throw ApiFailure("пустой ответ модели")
     }
 }
 
@@ -147,7 +184,7 @@ internal fun apiStatusError(code: Int): IOException = ApiFailure(
 internal fun apiErrorText(e: Exception): String = when (e) {
     is SocketTimeoutException -> "сервер не ответил вовремя"
     is UnknownHostException, is ConnectException -> "нет связи с сервером"
-    is JSONException -> "непонятный ответ модели"
+    is SerializationException -> "непонятный ответ модели"
     is ApiFailure -> e.message.orEmpty()
     else -> "ошибка связи с API"
 }

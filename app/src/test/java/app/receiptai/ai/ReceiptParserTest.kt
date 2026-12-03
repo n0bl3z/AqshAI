@@ -6,6 +6,15 @@ import org.junit.Test
 
 class ReceiptParserTest {
     @Test
+    fun dateParsingKeepsStrictDatesAndFractionalOffsets() {
+        assertEquals(
+            java.time.Instant.parse("2024-02-29T10:15:30.200Z").toEpochMilli(),
+            parseReceiptDate("2024-02-29T15:15:30.2+0500"),
+        )
+        assertEquals(null, parseReceiptDate("2023-02-29"))
+        assertEquals(null, parseReceiptDate("2024-02-29T24:00:00Z"))
+    }
+    @Test
     fun parsesRussianFiscalReceipt() {
         val receipt = parseLocalReceipt("""
             КАССОВЫЙ ЧЕК

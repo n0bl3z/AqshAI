@@ -2,7 +2,6 @@ package app.receiptai.ai
 
 import app.receiptai.data.CategorySum
 import app.receiptai.data.MerchantSum
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -36,7 +35,8 @@ class AnalyzerLogicTest {
 
     @Test
     fun mapsApiJsonWithExactMoneyAndLocalCategoryFallback() {
-        val json = JSONObject("""
+        val json = parseCompletionJson("""
+            ```json
             {
               "merchant":" Small ", "date":"2024-02-18T12:15:00+05:00", "total":"1234,505", "currency":"kzt",
               "items":[
@@ -44,6 +44,7 @@ class AnalyzerLogicTest {
                 {"name":"Хлеб","qty":"0.5","sum":"334,50","category":"Выпечка"}
               ]
             }
+            ```
         """.trimIndent())
         val result = checkNotNull(mapApiReceipt(json, "original OCR", Categorizer()::category))
 
@@ -59,11 +60,10 @@ class AnalyzerLogicTest {
 
     @Test
     fun rejectsMalformedApiMoneyAndQuantity() {
-        val json = JSONObject("""{"merchant":"Small","total":"1e999","items":[]}""")
+        val json = parseCompletionJson("""{"merchant":"Small","total":"1e999","items":[]}""")
         assertNull(mapApiReceipt(json, "", Categorizer()::category))
-        json.put("total", 1)
-        json.getJSONArray("items").put(JSONObject("""{"name":"X","qty":-1,"sum":1}"""))
-        assertNull(mapApiReceipt(json, "", Categorizer()::category))
+        val badQuantity = parseCompletionJson("""{"merchant":"Small","total":1,"items":[{"name":"X","qty":-1,"sum":1}]}""")
+        assertNull(mapApiReceipt(badQuantity, "", Categorizer()::category))
     }
 
     @Test
@@ -84,9 +84,9 @@ class AnalyzerLogicTest {
 
     @Test
     fun rejectsApiPlansWithUnallocatedIncomeOrInsufficientSavings() {
-        assertNull(mapApiBudget(JSONObject("""{"allocations":{"Продукты":85,"Накопления":10}}"""), 100))
-        assertNull(mapApiBudget(JSONObject("""{"allocations":{"Продукты":91,"Накопления":9}}"""), 100))
-        val plan = JSONObject("""{"allocations":{"12":90,"Накопления":10}}""")
+        assertNull(mapApiBudget(parseCompletionJson("""{"allocations":{"Продукты":85,"Накопления":10}}"""), 100))
+        assertNull(mapApiBudget(parseCompletionJson("""{"allocations":{"Продукты":91,"Накопления":9}}"""), 100))
+        val plan = parseCompletionJson("""{"allocations":{"12":90,"Накопления":10}}""")
         assertEquals(mapOf("Продукты" to 90L, SAVINGS_CATEGORY to 10L),
             mapApiBudget(plan, 100, mapOf("12" to "Продукты")))
         assertNull(mapApiBudget(plan, 100, mapOf("13" to "Продукты")))

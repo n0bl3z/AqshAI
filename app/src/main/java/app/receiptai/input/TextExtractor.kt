@@ -12,21 +12,19 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import androidx.core.text.HtmlCompat
+import android.text.Html
 import androidx.exifinterface.media.ExifInterface
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.GlobalHistogramBinarizer
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.util.EnumMap
 import java.util.Locale
 
 /** CONTRACT: receipt input extractor (image OCR + QR, PDF OCR + QR, plain/HTML e-receipts). */
@@ -97,7 +95,7 @@ object TextExtractor {
             raw.contains("</body>", ignoreCase = true)
 
         val plain = if (isHtml) {
-            HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+            Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
         } else {
             raw
         }
@@ -183,8 +181,8 @@ object TextExtractor {
 
     private fun extractImage(c: Context, uri: Uri): Result {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: error("Не удалось открыть изображение")
+        val source = c.contentResolver.openInputStream(uri) ?: error("Не удалось открыть изображение")
+        source.use { BitmapFactory.decodeStream(it, null, bounds) }
 
         val srcW = bounds.outWidth
         val srcH = bounds.outHeight
@@ -329,62 +327,29 @@ object TextExtractor {
         }
     }
 
+    private val qrScanner by lazy {
+        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+    }
+
     private fun decodeQrCodes(src: Bitmap): Set<String> {
-        val found = LinkedHashSet<String>()
-        // Downscale slightly for QR if huge to keep int[] allocation modest on low-RAM phones
-        val qrBmp = if (maxOf(src.width, src.height) > 1600) {
-            val ratio = 1600f / maxOf(src.width, src.height).toFloat()
-            Bitmap.createScaledBitmap(
-                src,
-                (src.width * ratio).toInt().coerceAtLeast(1),
-                (src.height * ratio).toInt().coerceAtLeast(1),
-                true,
-            )
-        } else {
-            src
-        }
+        val found = scanQr(src)
+        if (found.isNotEmpty() || src.height <= src.width * 1.25f) return found
 
-        try {
-            tryDecodeQrBitmap(qrBmp)?.let { found.add(it) }
-            // Fiscal receipts often have a small QR at the bottom of a tall strip; retry bottom half if missed
-            if (found.isEmpty() && qrBmp.height > qrBmp.width * 1.25f) {
-                val cropY = (qrBmp.height * 0.55f).toInt()
-                val cropH = qrBmp.height - cropY
-                if (cropH > 64) {
-                    val bottom = Bitmap.createBitmap(qrBmp, 0, cropY, qrBmp.width, cropH)
-                    try {
-                        tryDecodeQrBitmap(bottom)?.let { found.add(it) }
-                    } finally {
-                        bottom.recycle()
-                    }
-                }
-            }
+        // Give small fiscal codes at the bottom of long receipts more of the detector's field.
+        val top = (src.height * 0.55f).toInt()
+        if (src.height - top <= 64) return found
+        val bottom = Bitmap.createBitmap(src, 0, top, src.width, src.height - top)
+        return try {
+            scanQr(bottom)
         } finally {
-            if (qrBmp !== src) qrBmp.recycle()
+            bottom.recycle()
         }
-        return found
     }
 
-    private fun tryDecodeQrBitmap(bmp: Bitmap): String? {
-        val w = bmp.width
-        val h = bmp.height
-        val pixels = IntArray(w * h)
-        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-        val source = RGBLuminanceSource(w, h, pixels)
-        val hints = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java).apply {
-            put(DecodeHintType.TRY_HARDER, true)
-            put(DecodeHintType.CHARACTER_SET, "UTF-8")
-        }
-        val reader = QRCodeReader()
-        runCatching {
-            reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text
-        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it.trim() }
-
-        reader.reset()
-        return runCatching {
-            reader.decode(BinaryBitmap(GlobalHistogramBinarizer(source)), hints).text
-        }.getOrNull()?.takeIf { it.isNotBlank() }?.trim()
-    }
+    private fun scanQr(bitmap: Bitmap): Set<String> = runCatching {
+        Tasks.await(qrScanner.process(InputImage.fromBitmap(bitmap, 0)))
+            .mapNotNullTo(linkedSetOf()) { it.rawValue?.trim()?.takeIf(String::isNotEmpty) }
+    }.getOrDefault(emptySet())
 
     private fun appendQrLines(baseText: String, qrPayloads: Set<String>): String {
         if (qrPayloads.isEmpty()) return baseText
