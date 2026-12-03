@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="income_green">#2E7D32</color>
+    <color name="spent_red">#C62828</color>
+    <color name="warning_bg">#FFF3E0</color>
+    <color name="warning_stroke">#FB8C00</color>
+    <color name="warning_text">#E65100</color>
+    <color name="progress_track">#E0E0E0</color>
+    <color name="text_secondary">#666666</color>
+    <color name="card_stroke">#1F000000</color>
+    <color name="surface_subtle">#0A000000</color>
+</resources>
