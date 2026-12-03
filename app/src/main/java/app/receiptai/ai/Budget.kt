@@ -5,7 +5,8 @@ import app.receiptai.data.MerchantSum
 import java.math.BigDecimal
 import java.math.BigInteger
 import kotlin.math.roundToLong
-import org.json.JSONObject
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal fun minimumSavings(income: Long): Long = income / 10 + if (income % 10 == 0L) 0 else 1
 
@@ -41,19 +42,17 @@ internal fun localBudget(incomeCents: Long, spending: Map<String, Long>): Map<St
 }
 
 internal fun mapApiBudget(
-    json: JSONObject,
+    json: JsonObject,
     incomeCents: Long,
     namesById: Map<String, String> = emptyMap(),
 ): Map<String, Long>? {
-    val allocations = json.optJSONObject("allocations") ?: return null
+    val allocations = json["allocations"] as? JsonObject ?: return null
     val plan = linkedMapOf<String, Long>()
     var remaining = incomeCents
-    for (key in allocations.keys()) {
+    for ((key, value) in allocations) {
         val label = key.trim()
         val name = if (label == SAVINGS_CATEGORY || namesById.isEmpty()) label else namesById[label] ?: return null
-        val rawAmount = allocations.opt(key)
-        if (rawAmount !is Number && rawAmount !is String) return null
-        val amount = rawAmount.toString().toLongOrNull() ?: return null
+        val amount = (value as? JsonPrimitive)?.content?.toLongOrNull() ?: return null
         if (name.isBlank() || amount < 0 || amount > remaining || name in plan) return null
         plan[name] = amount
         remaining -= amount

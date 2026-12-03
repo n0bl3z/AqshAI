@@ -5,8 +5,16 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.abs
 import java.net.URLDecoder
-import java.text.ParsePosition
-import java.text.SimpleDateFormat
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.ResolverStyle
+import java.time.temporal.ChronoField
+import java.time.temporal.TemporalQueries
 import java.util.Locale
 
 private const val DIGIT = "[0-9OoОо]"
@@ -56,11 +64,11 @@ private val printedDate = Regex(
     """(?<!\d)(?:\d{2}\.\d{2}\.(?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2})(?:[ T]+\d{2}:\d{2}(?::\d{2})?)?(?!\d)""",
 )
 private val receiptDates = mapOf(
-    Regex("""\d{2}\.\d{2}\.\d{2}""") to "dd.MM.yy",
-    Regex("""\d{2}\.\d{2}\.\d{4}""") to "dd.MM.yyyy",
-    Regex("""\d{8}T\d{4}""") to "yyyyMMdd'T'HHmm",
-    Regex("""\d{8}T\d{6}""") to "yyyyMMdd'T'HHmmss",
-    Regex("""\d{4}-\d{2}-\d{2}""") to "yyyy-MM-dd",
+    Regex("""\d{2}\.\d{2}\.\d{2}""") to "dd.MM.uu",
+    Regex("""\d{2}\.\d{2}\.\d{4}""") to "dd.MM.uuuu",
+    Regex("""\d{8}T\d{4}""") to "uuuuMMdd'T'HHmm",
+    Regex("""\d{8}T\d{6}""") to "uuuuMMdd'T'HHmmss",
+    Regex("""\d{4}-\d{2}-\d{2}""") to "uuuu-MM-dd",
 )
 
 internal fun ocrNumber(text: String): BigDecimal? {
@@ -100,9 +108,25 @@ internal fun parseReceiptDate(input: String): Long? {
             .replace(Regex("""([+-]\d{2}):(\d{2})$"""), "$1$2")
             .replace(Regex("Z$"), "+0000")
     } else text
-    val format = SimpleDateFormat(pattern, Locale.ROOT).apply { isLenient = false }
-    val position = ParsePosition(0)
-    return format.parse(normalized, position)?.time?.takeIf { position.index == normalized.length && it > 0 }
+    return try {
+        val pivot = LocalDateTime.now().minusYears(80)
+        val reducedYear = pattern.startsWith("dd.MM.uu") && !pattern.startsWith("dd.MM.uuuu")
+        val builder = DateTimeFormatterBuilder()
+        if (reducedYear) {
+            builder.appendPattern("dd.MM.").appendValueReduced(ChronoField.YEAR, 2, 2, pivot.year)
+                .appendPattern(pattern.removePrefix("dd.MM.uu"))
+        } else {
+            builder.appendPattern(pattern)
+        }
+        val value = builder.toFormatter(Locale.ROOT).withResolverStyle(ResolverStyle.STRICT).parse(normalized)
+        val parsed = LocalDate.from(value).atTime(value.query(TemporalQueries.localTime()) ?: LocalTime.MIDNIGHT)
+        val local = if (reducedYear && parsed.year == pivot.year && parsed < pivot) parsed.plusYears(100) else parsed
+        val offset = if (value.isSupported(ChronoField.OFFSET_SECONDS)) ZoneOffset.from(value)
+        else ZoneId.systemDefault().rules.getValidOffsets(local).lastOrNull() ?: return null
+        local.toInstant(offset).toEpochMilli().takeIf { it > 0 }
+    } catch (_: DateTimeException) {
+        null
+    }
 }
 
 // Bank app e-receipts (Kaspi, Halyk, Freedom, Jusan...): status header, one big amount, "label value" rows.

@@ -9,8 +9,8 @@ import app.receiptai.ai.TokenEvidence
 import app.receiptai.ai.words
 import app.receiptai.core.ParsedReceipt
 import app.receiptai.core.Prefs
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -283,7 +283,7 @@ private fun ParsedReceipt.effectiveTotal(): Long = totalCents.takeUnless { it ==
 private fun fingerprint(merchant: String, date: Long, total: Long): String {
     val normalized = merchant.lowercase(Locale.ROOT).replace('ё', 'е')
         .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
-    val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(date))
+    val day = Instant.ofEpochMilli(date).atZone(ZoneId.systemDefault()).toLocalDate().toString()
     return "$normalized|$day|$total"
 }
 

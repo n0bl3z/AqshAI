@@ -2,15 +2,15 @@ package app.receiptai.ai
 
 import app.receiptai.data.CategorySum
 import app.receiptai.data.MerchantSum
-import java.util.Calendar
-import java.util.TimeZone
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatTest {
-    private val now = date(2026, Calendar.DECEMBER, 4).apply { set(Calendar.HOUR_OF_DAY, 13) }
+    private val now = date(2026, 12, 4).withHour(13)
     private val categories = listOf("Такси", "Продукты", "Моя собака", "Кафе и рестораны")
     private val report = PeriodReport(
         listOf(
@@ -24,35 +24,35 @@ class ChatTest {
 
     @Test fun namedMonthUsesCalendarBoundaries() {
         val period = chatPeriod("Сколько я потратил в ноябре?", now)
-        assertEquals(date(2026, Calendar.NOVEMBER, 1).timeInMillis, period.from)
-        assertEquals(date(2026, Calendar.DECEMBER, 1).timeInMillis, period.to)
+        assertEquals(date(2026, 11, 1).toInstant().toEpochMilli(), period.from)
+        assertEquals(date(2026, 12, 1).toInstant().toEpochMilli(), period.to)
         assertEquals("ноябрь 2026 г.", period.label)
     }
 
     @Test fun namedMonthResolvesMostRecentOccurrenceUnlessYearIsExplicit() {
-        val january = date(2026, Calendar.JANUARY, 20)
+        val january = date(2026, 1, 20)
         assertEquals("ноябрь 2025 г.", chatPeriod("Расходы в ноябре", january).label)
         assertEquals("ноябрь 2024 г.", chatPeriod("Расходы в ноябре 2024", january).label)
     }
 
     @Test fun previousMonthAcrossYearBoundary() {
-        val january = date(2026, Calendar.JANUARY, 31)
+        val january = date(2026, 1, 31)
         assertEquals("декабрь 2025 г.", chatPeriod("Расходы в прошлом месяце", january).label)
         assertEquals("декабрь 2025 г.", chatPeriod("Расходы в предыдущем месяце", january).label)
     }
 
     @Test fun todayStartsAtMidnightAndEndsAtNextMidnight() {
         val period = chatPeriod("Сколько потратил сегодня?", now)
-        assertEquals(date(2026, Calendar.DECEMBER, 4).timeInMillis, period.from)
-        assertEquals(date(2026, Calendar.DECEMBER, 5).timeInMillis, period.to)
+        assertEquals(date(2026, 12, 4).toInstant().toEpochMilli(), period.from)
+        assertEquals(date(2026, 12, 5).toInstant().toEpochMilli(), period.to)
         assertEquals("вчера", previousChatPeriod(period, now).label)
     }
 
     @Test fun currentWeekStartsOnMondayEvenAcrossMonthBoundary() {
         val question = "Сколько я потратил на этой неделе?"
         val period = chatPeriod(question, now)
-        assertEquals(date(2026, Calendar.NOVEMBER, 30).timeInMillis, period.from)
-        assertEquals(date(2026, Calendar.DECEMBER, 7).timeInMillis, period.to)
+        assertEquals(date(2026, 11, 30).toInstant().toEpochMilli(), period.from)
+        assertEquals(date(2026, 12, 7).toInstant().toEpochMilli(), period.to)
         assertEquals(ChatIntent.TOTAL, chatIntent(question, matchChatCategory(question, categories)))
     }
 
@@ -104,9 +104,6 @@ class ChatTest {
         return localChatAnswer(chatIntent(question, category), category, period, report, previousChatPeriod(period, now), "KZT")
     }
 
-    private fun date(year: Int, month: Int, day: Int): Calendar =
-        Calendar.getInstance(TimeZone.getTimeZone("Asia/Almaty")).apply {
-            clear()
-            set(year, month, day)
-        }
+    private fun date(year: Int, month: Int, day: Int): ZonedDateTime =
+        ZonedDateTime.of(year, month, day, 0, 0, 0, 0, ZoneId.of("Asia/Almaty"))
 }

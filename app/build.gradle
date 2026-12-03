@@ -82,13 +82,10 @@ dependencies {
     implementation 'com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.8.0'
     // QR codes on fiscal receipts (bundled model, works without Play services)
     implementation 'com.google.mlkit:barcode-scanning:17.3.0'
-    // shortcut: ZXing stays until the input worker switches QR decoding to ML Kit, then remove it
-    implementation 'com.google.zxing:core:3.5.3'
 
     implementation 'androidx.room:room-runtime:2.8.5'
     implementation 'androidx.room:room-ktx:2.8.5'
     ksp 'androidx.room:room-compiler:2.8.5'
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.json:json:20240303' // real org.json for JVM unit tests
 }
