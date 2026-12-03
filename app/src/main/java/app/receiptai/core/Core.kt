@@ -1,0 +1,42 @@
+package app.receiptai.core
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** CONTRACT: output of the AI layer, input of the review screen. Money is always in minor units (cents/tiyn). */
+data class ParsedReceipt(
+    var merchant: String = "",
+    var dateMillis: Long = 0,      // 0 = unknown, UI uses "now"
+    var totalCents: Long = 0,      // 0 = unknown, UI uses itemsSum()
+    var currency: String = "",     // ISO code, "" = Prefs default
+    var rawText: String = "",
+    val items: MutableList<Item> = mutableListOf(),
+) {
+    data class Item(
+        var name: String = "",
+        var qty: Double = 1.0,
+        var sumCents: Long = 0,    // line total
+        var category: String = "", // category NAME; may not exist yet -> Repo auto-creates it
+    )
+
+    fun itemsSum(): Long = items.sumOf { it.sumCents }
+}
+
+/** CONTRACT: settings keys shared by the Settings screen and the AI layer. */
+object Prefs {
+    const val AI_MODE = "ai_mode"       // MODE_LOCAL | MODE_API
+    const val MODE_LOCAL = "local"
+    const val MODE_API = "api"
+    const val API_URL = "api_url"       // OpenAI-compatible base URL: https://api.openai.com/v1, http://192.168.1.5:11434/v1 (Ollama)...
+    const val API_KEY = "api_key"
+    const val API_MODEL = "api_model"
+    const val API_VISION = "api_vision" // Boolean: send the receipt image to the model
+    const val CURRENCY = "currency"     // default ISO code
+
+    const val DEF_API_URL = "https://api.openai.com/v1"
+    const val DEF_API_MODEL = "gpt-4o-mini"
+    const val DEF_CURRENCY = "KZT"
+
+    fun get(c: Context): SharedPreferences =
+        c.applicationContext.getSharedPreferences("receiptai", Context.MODE_PRIVATE)
+}
