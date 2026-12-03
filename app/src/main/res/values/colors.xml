@@ -1,12 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="income_green">#2E7D32</color>
-    <color name="spent_red">#C62828</color>
-    <color name="warning_bg">#FFF3E0</color>
-    <color name="warning_stroke">#FB8C00</color>
-    <color name="warning_text">#E65100</color>
-    <color name="progress_track">#E0E0E0</color>
-    <color name="text_secondary">#666666</color>
-    <color name="card_stroke">#1F000000</color>
-    <color name="surface_subtle">#0A000000</color>
+    <!-- Brand Accent: Deep Emerald (5.00:1 contrast with white, 4.65:1 on canvas) -->
+    <color name="brand_primary">#087F5B</color>
+    <color name="on_brand">#FFFFFF</color>
+    <color name="bg_surface_accent_soft">#E6F4EE</color>
+    <color name="on_accent_soft">#065F46</color>
+
+    <!-- Neutral Surfaces -->
+    <color name="bg_canvas">#F5F7F6</color>
+    <color name="bg_surface">#FFFFFF</color>
+    <color name="bg_surface_elevated">#EDF2F0</color>
+    <color name="outline_subtle">#E2E8E5</color>
+    <color name="outline_strong">#C5D0CB</color>
+
+    <!-- Text -->
+    <color name="text_primary">#111917</color>
+    <color name="text_secondary">#4F5D58</color>
+    <color name="nav_inactive">#52605B</color>
+
+    <!-- Semantic -->
+    <color name="income_green">#087F5B</color>
+    <color name="spent_red">#C92A2A</color>
+    <color name="bg_danger_soft">#FDECEC</color>
+    <color name="danger_text">#B91C1C</color>
+
+    <color name="warning_bg">#FFF4E5</color>
+    <color name="warning_stroke">#D97706</color>
+    <color name="warning_text">#92400E</color>
+
+    <color name="progress_track">#E4EAE7</color>
+    <color name="donut_empty_ring">#E2E8E5</color>
+
+    <!-- Bottom Sheet Tile Accents (soft tonal fills) -->
+    <color name="tile_blue_bg">#EAF2FF</color>
+    <color name="tile_blue_fg">#1D4ED8</color>
+    <color name="tile_purple_bg">#F3EEFF</color>
+    <color name="tile_purple_fg">#6D28D9</color>
+    <color name="tile_amber_bg">#FEF3E2</color>
+    <color name="tile_amber_fg">#B45309</color>
+    <color name="tile_slate_bg">#EEF2F1</color>
+    <color name="tile_slate_fg">#33413C</color>
 </resources>

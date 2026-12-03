@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="8dp">
+
+    <com.google.android.material.chip.ChipGroup
+        android:id="@+id/chipGroupCurrency"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:chipSpacingHorizontal="8dp"
+        app:chipSpacingVertical="4dp"
+        app:singleSelection="true" />
+
+    <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.ReceiptAI.TextInputLayout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:hint="@string/hint_custom_currency">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/etCustomCurrency"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textCapCharacters"
+            android:maxLength="6"
+            android:singleLine="true"
+            android:textAppearance="@style/TextAppearance.ReceiptAI.Body" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+</LinearLayout>

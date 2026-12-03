@@ -1,7 +1,5 @@
 package app.receiptai.ui
 
-import androidx.room.withTransaction
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -12,9 +10,11 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.room.withTransaction
 import app.receiptai.R
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Category
@@ -35,6 +35,7 @@ class CategoriesActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityCategoriesBinding.inflate(layoutInflater)
         setContentView(b.root)
+        setSupportActionBar(b.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         adapter = CategoryAdapter(
@@ -84,8 +85,9 @@ class CategoriesActivity : AppCompatActivity() {
 
         val swatchViews = mutableListOf<Pair<View, Int>>()
         val density = resources.displayMetrics.density
-        val sizePx = (32 * density).toInt()
+        val sizePx = (34 * density).toInt()
         val marginPx = (6 * density).toInt()
+        val strokeColor = ContextCompat.getColor(this, R.color.text_primary)
 
         fun refreshSwatches() {
             for ((v, col) in swatchViews) {
@@ -94,7 +96,7 @@ class CategoriesActivity : AppCompatActivity() {
                     shape = GradientDrawable.OVAL
                     setColor(col)
                     if (isSelected) {
-                        setStroke((3 * density).toInt(), Color.BLACK)
+                        setStroke((3 * density).toInt(), strokeColor)
                     }
                 }
                 v.scaleX = if (isSelected) 1.15f else 1f
@@ -147,8 +149,8 @@ class CategoriesActivity : AppCompatActivity() {
                         } else if (byName != null && byName.id != existing.id) {
                             true
                         } else {
-                            val db = AppDatabase.get(this@CategoriesActivity)
-                            db.withTransaction {
+                            val appDb = AppDatabase.get(this@CategoriesActivity)
+                            appDb.withTransaction {
                                 dao.update(existing.copy(name = name, color = selectedColor, limitCents = limitCents))
                                 if (!existing.name.equals(name, ignoreCase = true)) {
                                     dao.moveLearned(existing.name, name)
@@ -228,11 +230,9 @@ class CategoriesActivity : AppCompatActivity() {
             val cat = row.category
             val ctx = holder.itemView.context
             Formatters.tintDot(holder.b.viewCatDot, cat.color)
-            holder.b.tvCatName.text = if (cat.auto) {
-                "${cat.name} (${ctx.getString(R.string.label_auto_badge)})"
-            } else {
-                cat.name
-            }
+            holder.b.tvCatName.text = cat.name
+            holder.b.tvAutoBadge.visibility = if (cat.auto) View.VISIBLE else View.GONE
+
             val limitStr = if (cat.limitCents > 0L) {
                 ctx.getString(R.string.label_limit_value, Formatters.formatMoney(cat.limitCents, currency))
             } else {
