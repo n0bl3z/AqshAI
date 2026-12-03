@@ -27,7 +27,7 @@ private val serviceLine = Regex(
     """^(?:(?:НДС|ФН|ФД|ФПД?|РНМ|ЗНМ|РН|БИН|ИНН|КПП|ККТ|РНККТ|ККМ|ОФД|ФИО)\b|""" +
         """(?:Кассир|Касса|Смена|Сдача|Оплата|Наличными|Наличные|Картой|Безналичными|Безналичные|""" +
         """Фискальный|Документ|Регистрационный|Заводской|Адрес|Телефон|Сайт|Дата|Время|Спасибо|""" +
-        """Скидка|Комиссия|Подытог|Подытоговая|Subtotal|Tax|Cashier|Cash|Change|Payment|Receipt|VAT|""" +
+        """Скидка|Комиссия|Отправитель|Откуда|Референс|Подытог|Подытоговая|Subtotal|Tax|Cashier|Cash|Change|Payment|Receipt|VAT|""" +
         """Тауар|Кассирі|Қолма-қол|ҚҚС|Төлем)\b|(?:Кассовый\s+чек|Чек|Покупка|Приход|Возврат)\b|""" +
         """(?:Наименование|Наим\.)\s+(?:товара|позиции|количество|цена)|https?://|www\.)""",
     RegexOption.IGNORE_CASE,
@@ -40,7 +40,7 @@ private val hasLetter = Regex("""\p{L}""")
 private val realDigit = Regex("[0-9]")
 private val quantity = "$DIGIT+(?:\\s*[.,]\\s*$DIGIT{1,6})?"
 private val multiplication = Regex(
-    "^(?:(.+?)\\s+)?($quantity)\\s*(?:шт\\.?\\s*|кг\\s*)?[xх×*]\\s*($AMOUNT)\\s*(?:$CURRENCY\\s*)?" +
+    "^(?:(.+?)\\s+)?($quantity)\\s*(?:\\(?\\p{L}{1,8}\\.?\\)?\\s*)?[xх×*]\\s*($AMOUNT)\\s*(?:$CURRENCY\\s*)?" +
         "(?:[=]\\s*($AMOUNT)|\\s+($AMOUNT))?\\s*$CURRENCY?$",
     RegexOption.IGNORE_CASE,
 )
@@ -105,6 +105,61 @@ internal fun parseReceiptDate(input: String): Long? {
     return format.parse(normalized, position)?.time?.takeIf { position.index == normalized.length && it > 0 }
 }
 
+// Bank app e-receipts (Kaspi, Halyk, Freedom, Jusan...): status header, one big amount, "label value" rows.
+private val bankStatus = Regex(
+    "(перевод|платеж|платёж|оплата|покупка|пополнение|аударым|төлем).{0,30}(успешно|совершен|выполнен|проведен|сәтті)" +
+        "|перевод получен|поступлени|зачислени",
+    RegexOption.IGNORE_CASE,
+)
+private val incomeStatus = Regex("получен|поступлени|зачислени|түсті", RegexOption.IGNORE_CASE)
+private val bankAmount = Regex("^([0-9OoОо][0-9OoОо ]*(?:[.,][0-9]{2})?)\\s*[₸₽FТTт]?\\.?$")
+private val bankLabeledAmount = Regex(
+    "^(?:Сумма(?:\\s+(?:перевода|платежа|покупки|операции))?|Итого(?:\\s+к\\s+оплате)?|Сомасы)\\s*:?\\s*" +
+        "([0-9OoОо][0-9OoОо ]*(?:[.,][0-9]{2})?)\\s*[₸₽FТTт]?\\.?$",
+    RegexOption.IGNORE_CASE,
+)
+private val partyLabels = listOf(
+    "получатель", "продавец", "магазин", "компания", "поставщик", "оператор", "услуга", "алушы", "сатушы",
+    "тип перевода", "тип платежа", "назначение", // weaker: only when no named counterparty
+)
+private val kzBankText = Regex("kaspi|halyk|jusan|freedom|астан|алмат|теңге|₸", RegexOption.IGNORE_CASE)
+
+// OCR mixes Latin lookalikes into Cyrillic words ("Tun перевода" = "Тип перевода"); used for label matching only.
+private val homoglyphs = mapOf('T' to 'Т', 'u' to 'и', 'n' to 'п', 'a' to 'а', 'o' to 'о', 'e' to 'е', 'p' to 'р',
+    'c' to 'с', 'x' to 'х', 'y' to 'у', 'K' to 'К', 'M' to 'М', 'H' to 'Н', 'B' to 'В', 'A' to 'А', 'E' to 'Е',
+    'O' to 'О', 'P' to 'Р', 'C' to 'С', 'X' to 'Х')
+private fun cyrillic(s: String) = String(CharArray(s.length) { homoglyphs[s[it]] ?: s[it] })
+
+private fun parseBankReceipt(lines: List<String>, result: ParsedReceipt): ParsedReceipt? {
+    val statusIndex = lines.indexOfFirst { bankStatus.containsMatchIn(cyrillic(it)) }
+    if (statusIndex < 0 || lines.any { totalLine.matchEntire(it) != null }) return null // fiscal receipts have ИТОГО
+    val amount = lines.drop(statusIndex + 1).take(4).firstNotNullOfOrNull { bankAmount.matchEntire(it)?.groupValues?.get(1) }
+        ?: lines.firstNotNullOfOrNull { bankLabeledAmount.matchEntire(cyrillic(it))?.groupValues?.get(1) }
+        ?: return null
+    val cents = ocrNumber(amount)?.toCents()?.takeIf { it > 0 } ?: return null
+
+    val values = mutableMapOf<String, String>()
+    for ((i, line) in lines.withIndex()) {
+        val lower = cyrillic(line).lowercase()
+        val label = partyLabels.firstOrNull { lower.startsWith(it) } ?: continue
+        var value = line.substring(label.length).trim(' ', ':')
+        // A wrapped value continues on the next line, which then starts in lower case ("Перевод" / "клиенту Kaspi").
+        val next = lines.getOrNull(i + 1)
+        if (value.isNotEmpty() && next != null && next.first().isLowerCase()) value += " " + next
+        // Masked names (black boxes) come out as "|" or 2-3 junk letters.
+        if (value.count(Char::isLetter) >= 4) values.putIfAbsent(label, value)
+    }
+    val status = lines[statusIndex]
+    val party = partyLabels.firstNotNullOfOrNull { values[it] } ?: status
+    result.merchant = party
+    result.items.add(ParsedReceipt.Item(party, sumCents = cents))
+    result.totalCents = cents
+    result.dateMillis = lines.firstNotNullOfOrNull { printedDate.find(it)?.value?.let(::parseReceiptDate) } ?: 0L
+    result.isIncome = incomeStatus.containsMatchIn(cyrillic(status))
+    if (result.currency.isEmpty() && kzBankText.containsMatchIn(result.rawText)) result.currency = "KZT"
+    return result
+}
+
 internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
     val lines = rawText.lineSequence().map { it.replace(ocrSpaces, " ").trim() }.filter(String::isNotEmpty).toList()
     val hasCurrency = { pattern: String -> Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(rawText) }
@@ -113,6 +168,7 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
         hasCurrency("""₽|\b(RUB|руб)\b""") -> "RUB"
         else -> ""
     })
+    parseBankReceipt(lines, result)?.let { return it }
     val merchantIndex = lines.indexOfFirst {
         merchantLine.containsMatchIn(it) && !isService(it.trimStart('|', '*', ' '))
     }

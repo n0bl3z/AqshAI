@@ -22,6 +22,7 @@ private val keywordStems = linkedMapOf(
     "Животные" to "корм зоомаг ветеринар аквариум питомц жем жануар pet vet aquarium",
     "Подарки" to "подар сувенир букет цветы сыйлық гүл gift souvenir flower",
     "Коммунальные платежи" to "коммун электрич водоснаб отоплен газоснаб квартплат суықжылу жылу electricity utilities heating",
+    "Переводы" to "перевод аударым",
     "Образование" to "учебник учебн канцтовар обуч тетрад курс оқулық дәптер сабақ textbook education tuition course",
 ).mapValues { (_, words) -> words.split(' ') }
 

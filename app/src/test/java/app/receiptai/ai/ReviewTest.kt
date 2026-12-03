@@ -117,4 +117,52 @@ class ReviewTest {
         assertEquals("", parseLocalReceipt("ИП Иванов\nХлеб 1 x 230,00 = 230,00\nИТОГО: 230,00").warning)
         assertTrue(parseLocalReceipt("ИП Иванов\nХлеб 1 x 230,00 = 230,00").warning.isNotEmpty())
     }
+
+    @Test
+    fun kaspiTransferScreenshot() {
+        // Verbatim Tesseract output (automatic layout pass) of a Kaspi transfer receipt screenshot; ₸ is read as "F".
+        val r = parseLocalReceipt(javaClass.classLoader!!.getResource("kaspi_transfer_ocr.txt").readText())
+        assertEquals(100_000_000L, r.totalCents)
+        assertEquals("Перевод клиенту Kaspi", r.merchant)
+        assertEquals(listOf(100_000_000L), r.items.map { it.sumCents })
+        assertEquals("KZT", r.currency)
+        assertEquals(false, r.isIncome)
+        val cal = Calendar.getInstance().apply { timeInMillis = r.dateMillis }
+        assertEquals(listOf(2025, Calendar.MARCH, 12, 14), listOf(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.HOUR_OF_DAY)))
+        assertEquals("Переводы", Categorizer().category(r.items[0].name, r.merchant))
+    }
+
+    @Test
+    fun incomingTransferIsIncome() {
+        val r = parseLocalReceipt("Перевод получен\n25 000 ₸\nОтправитель Айгерим С.\nДата и время 01.12.2026 09:15")
+        assertTrue(r.isIncome)
+        assertEquals(2_500_000L, r.totalCents)
+    }
+
+    @Test
+    fun kaspiPaymentInKazakhWithLabeledSum() {
+        val r = parseLocalReceipt("Төлем сәтті жасалды\nҚызмет Beeline\nСомасы 2 990 ₸\nКүні 03.12.2026 10:00\nОператор Beeline Казахстан")
+        assertEquals(299_000L, r.totalCents)
+        assertEquals("Beeline Казахстан", r.merchant)
+        assertEquals("Связь и интернет", Categorizer().category(r.items[0].name, r.merchant))
+    }
+
+    @Test
+    fun fiscalReceiptWithUnitWordsAndKzQr() {
+        val r = parseLocalReceipt(
+            """
+            ТОО "Small"
+            ФИСКАЛЬНЫЙ ЧЕК
+            1. Сүт 2,5% 1л
+            2 (Штука) x 520,00 = 1 040,00
+            2. Нан ақ
+            1 дана x 180,00 = 180,00
+            ИТОГО: 1 220,00
+            QR:https://consumer.oofd.kz?i=2948571039&f=010100151521&s=1220.00&t=20261203T170247
+            """.trimIndent()
+        )
+        assertEquals(listOf(104000L, 18000L), r.items.map { it.sumCents })
+        assertEquals(122000L, r.totalCents)
+        assertEquals("", r.warning)
+    }
 }

@@ -398,12 +398,28 @@ object TextExtractor {
         return sb.toString()
     }
 
+    // A total keyword with a number, or a line that is just an amount ("10 000 ₸").
+    private val hasAmount = Regex(
+        "(ИТОГ|К\\s+ОПЛАТЕ|СУММА|БАРЛЫҒЫ|ЖИЫНЫ|TOTAL)[^\\n\\d]{0,25}\\d|^\\s*\\d[\\d ]{2,}([.,]\\d{2})?\\s*[₸FТTт₽]?\\s*$",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
+    )
+
+    /**
+     * Single-block mode reads paper receipts best, but skips the big amount of app screenshots (Kaspi, banks).
+     * Only when no amount was read, retry with automatic layout: costs a second pass only in that case.
+     */
     private fun recognizeText(c: Context, bitmap: Bitmap): String = synchronized(tessLock) {
         val api = getOrInitTess(c)
-        api.setImage(bitmap)
         try {
-            api.utF8Text.orEmpty()
+            api.setImage(bitmap)
+            val block = api.utF8Text.orEmpty()
+            if (hasAmount.containsMatchIn(block)) return block
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            api.setImage(bitmap)
+            val auto = api.utF8Text.orEmpty()
+            if (hasAmount.containsMatchIn(auto)) auto else block
         } finally {
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
             api.clear()
         }
     }

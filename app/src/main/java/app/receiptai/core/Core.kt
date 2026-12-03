@@ -12,6 +12,7 @@ data class ParsedReceipt(
     var rawText: String = "",
     val items: MutableList<Item> = mutableListOf(),
     var warning: String = "",      // shown to the user once, e.g. "API failed, parsed locally"
+    var isIncome: Boolean = false, // incoming bank transfer: save as Income, not as a receipt
 ) {
     data class Item(
         var name: String = "",
