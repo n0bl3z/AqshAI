@@ -380,7 +380,11 @@ object Repo {
     suspend fun findAccount(c: Context, bank: String, cardLast4: String): Account? = withContext(Dispatchers.IO) {
         val all = AppDatabase.get(c).dao().accounts().filterNot(Account::archived)
         all.firstOrNull { cardLast4.isNotBlank() && it.cardLast4 == cardLast4 }
-            ?: all.firstOrNull { bank.isNotBlank() && it.bank.equals(bank.trim(), ignoreCase = true) }
+            // Same bank only when the digits cannot contradict: another Kaspi card is not this account.
+            ?: all.firstOrNull {
+                bank.isNotBlank() && it.bank.equals(bank.trim(), ignoreCase = true) &&
+                    (cardLast4.isBlank() || it.cardLast4.isBlank())
+            }
     }
 
     /** Deletes a non-default account: its receipts, incomes and recurring payments move to the default account, its transfers go. */
