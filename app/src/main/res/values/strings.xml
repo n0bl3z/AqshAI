@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Чеки ИИ</string>
+    <string name="app_name">AqshAI</string>
 
     <!-- Bottom navigation -->
     <string name="nav_home">Главная</string>
@@ -265,7 +265,7 @@
     <string name="dialog_currency_title">Валюта по умолчанию</string>
     <string name="hint_custom_currency">Другой код (ISO, например TRY)</string>
     <string name="toast_currency_saved">Валюта обновлена: %1$s</string>
-    <string name="dialog_about_title">Чеки ИИ</string>
+    <string name="dialog_about_title">AqshAI</string>
     <string name="dialog_about_body">Версия %1$s\n\nУмный учёт чеков и личного бюджета:\n• Распознавание фото, PDF и QR-кодов офлайн (Tesseract + ZXing)\n• Локальный обучаемый ИИ или подключение любого OpenAI-совместимого API\n• Все чеки и финансовые данные хранятся на вашем устройстве.</string>
 
     <!-- Categories screen -->

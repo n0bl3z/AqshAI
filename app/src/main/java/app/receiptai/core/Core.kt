@@ -13,6 +13,9 @@ data class ParsedReceipt(
     val items: MutableList<Item> = mutableListOf(),
     var warning: String = "",      // shown to the user once, e.g. "API failed, parsed locally"
     var isIncome: Boolean = false, // incoming bank transfer: save as Income, not as a receipt
+    var bank: String = "",         // bank/app that issued the receipt ("Kaspi", "Halyk"), "" = unknown
+    var cardLast4: String = "",    // last 4 digits of the card on a terminal slip, "" = unknown
+    var accountId: Long = 0,       // Account.id to book it on, 0 = the default "Общий счёт"
 ) {
     data class Item(
         var name: String = "",

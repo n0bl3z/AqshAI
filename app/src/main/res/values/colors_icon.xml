@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon palette. Android 9-11: tones of the #087F5B seed. -->
+<resources>
+    <color name="icon_bg">#A6F2CE</color>
+    <color name="icon_track">#8BD5B3</color>
+    <color name="icon_arc">#006C4C</color>
+    <color name="icon_mark">#002114</color>
+    <color name="icon_bar">#354B40</color>
+    <color name="icon_spark">#3D6373</color>
+</resources>

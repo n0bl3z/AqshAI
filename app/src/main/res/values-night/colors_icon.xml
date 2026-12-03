@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon palette. Android 9-11, dark theme. -->
+<resources>
+    <color name="icon_bg">#00513A</color>
+    <color name="icon_track">#1F6A52</color>
+    <color name="icon_arc">#8BD5B3</color>
+    <color name="icon_mark">#E8FFF2</color>
+    <color name="icon_bar">#B3CCBE</color>
+    <color name="icon_spark">#A5CDDF</color>
+</resources>

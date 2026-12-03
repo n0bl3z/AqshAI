@@ -37,6 +37,7 @@ data class Receipt(
     val rawText: String,
     val fileUri: String?,         // original photo/pdf
     val fingerprint: String,      // duplicate detection
+    @ColumnInfo(defaultValue = "0") val accountId: Long = 0, // Account.id, 0 = default account
 )
 
 object Source {
@@ -68,6 +69,7 @@ data class Income(
     val amountCents: Long,
     val note: String = "",
     @ColumnInfo(defaultValue = "") val category: String = "", // income category name ("Зарплата"), "" = none
+    @ColumnInfo(defaultValue = "0") val accountId: Long = 0,  // Account.id, 0 = default account
 )
 
 /** Regular payment / subscription / salary, booked automatically on [nextDateMillis] by the daily worker. */
@@ -85,7 +87,43 @@ data class Recurring(
     val remind: Boolean = true,       // notify the day before
     val active: Boolean = true,
     @ColumnInfo(defaultValue = "0") val anchorDay: Int = 0, // day of month to keep (31 -> 28 Feb -> 31 Mar), 0 = from nextDateMillis
+    @ColumnInfo(defaultValue = "0") val accountId: Long = 0, // Account.id, 0 = default account
 )
+
+/** Money account: cash, a card or a bank app balance. Rows with accountId = 0 belong to the default account. */
+@Entity(tableName = "account")
+data class Account(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,                 // "Kaspi Gold", "Наличные"
+    val type: String = AccountType.CARD,
+    val bank: String = "",            // matched against ParsedReceipt.bank, case-insensitive
+    val cardLast4: String = "",       // matched against ParsedReceipt.cardLast4
+    val currency: String,
+    val initialCents: Long = 0,       // balance when the account was added
+    val color: Int,
+    val isDefault: Boolean = false,   // the single "Общий счёт"
+    val archived: Boolean = false,
+)
+
+object AccountType {
+    const val CASH = "cash"
+    const val CARD = "card"
+    const val DEPOSIT = "deposit"
+}
+
+/** Money moved between two accounts: neither an expense nor an income. */
+@Entity(tableName = "transfer")
+data class Transfer(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromAccountId: Long,
+    val toAccountId: Long,
+    val amountCents: Long,
+    val dateMillis: Long,
+    val note: String = "",
+)
+
+/** Account with its current balance. Not a table. */
+data class AccountBalance(@Embedded val account: Account, val balanceCents: Long)
 
 object Period {
     const val WEEK = "week"
@@ -177,6 +215,29 @@ interface ReceiptDao {
     @Delete suspend fun delete(g: Goal)
     @Query("SELECT * FROM goal ORDER BY id") suspend fun goals(): List<Goal>
 
+    @Insert suspend fun insert(a: Account): Long
+    @Update suspend fun update(a: Account)
+    @Query("SELECT * FROM account ORDER BY isDefault DESC, name") suspend fun accounts(): List<Account>
+    @Query("SELECT * FROM account WHERE isDefault = 1 LIMIT 1") suspend fun defaultAccount(): Account?
+    // shortcut: balances add amounts of every currency together; per-currency balances when multi-currency accounts matter.
+    @Query(
+        "SELECT a.*, a.initialCents" +
+            " + COALESCE((SELECT SUM(i.amountCents) FROM income i WHERE i.accountId = a.id OR (a.isDefault = 1 AND i.accountId = 0)), 0)" +
+            " - COALESCE((SELECT SUM(r.totalCents) FROM receipt r WHERE r.accountId = a.id OR (a.isDefault = 1 AND r.accountId = 0)), 0)" +
+            " + COALESCE((SELECT SUM(t.amountCents) FROM transfer t WHERE t.toAccountId = a.id), 0)" +
+            " - COALESCE((SELECT SUM(t.amountCents) FROM transfer t WHERE t.fromAccountId = a.id), 0) AS balanceCents" +
+            " FROM account a WHERE a.archived = 0 ORDER BY a.isDefault DESC, a.name"
+    )
+    suspend fun accountBalances(): List<AccountBalance>
+    @Query("UPDATE receipt SET accountId = 0 WHERE accountId = :id") suspend fun receiptsToDefault(id: Long)
+    @Query("UPDATE income SET accountId = 0 WHERE accountId = :id") suspend fun incomesToDefault(id: Long)
+    @Query("UPDATE recurring SET accountId = 0 WHERE accountId = :id") suspend fun recurringToDefault(id: Long)
+    @Query("DELETE FROM transfer WHERE fromAccountId = :id OR toAccountId = :id") suspend fun deleteTransfers(id: Long)
+    @Query("DELETE FROM account WHERE id = :id AND isDefault = 0") suspend fun deleteAccount(id: Long)
+    @Query("SELECT * FROM transfer ORDER BY dateMillis DESC, id DESC") suspend fun transfers(): List<Transfer>
+    @Insert suspend fun insert(t: Transfer): Long
+    @Delete suspend fun delete(t: Transfer)
+
     // Backup restore runs inside withTransaction, where RoomDatabase.clearAllTables() is not allowed. Children first.
     @Query("DELETE FROM item") suspend fun deleteAllItems()
     @Query("DELETE FROM receipt") suspend fun deleteAllReceipts()
@@ -186,6 +247,8 @@ interface ReceiptDao {
     @Query("DELETE FROM chat") suspend fun deleteAllChat()
     @Query("DELETE FROM recurring") suspend fun deleteAllRecurring()
     @Query("DELETE FROM goal") suspend fun deleteAllGoals()
+    @Query("DELETE FROM account") suspend fun deleteAllAccounts()
+    @Query("DELETE FROM transfer") suspend fun deleteAllTransfers()
 
     @Insert suspend fun insert(i: Income): Long
     @Delete suspend fun delete(i: Income)
@@ -240,9 +303,9 @@ private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
 // v3 adds income.category, recurring, goal: Room generates the migration from the exported schemas (no data loss).
 @Database(
     entities = [Category::class, Receipt::class, Item::class, Income::class, LearnedToken::class, ChatMessage::class,
-        Recurring::class, Goal::class],
-    version = 3, exportSchema = true,
-    autoMigrations = [AutoMigration(from = 2, to = 3)],
+        Recurring::class, Goal::class, Account::class, Transfer::class],
+    version = 4, exportSchema = true,
+    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ReceiptDao
@@ -292,10 +355,42 @@ object Repo {
                 totalCents = receipt.totalCents,
                 currency = receipt.currency,
                 rawText = receipt.rawText,
+                accountId = receipt.accountId,
                 items = dao.items(receiptId).mapTo(mutableListOf()) {
                     ParsedReceipt.Item(it.name, it.qty, it.sumCents, categories[it.categoryId]?.name.orEmpty())
                 },
             )
+        }
+    }
+
+    /** Accounts with balances; creates the default "Общий счёт" on first use. */
+    suspend fun accounts(c: Context): List<AccountBalance> = withContext(Dispatchers.IO) {
+        val db = AppDatabase.get(c)
+        db.withTransaction {
+            val dao = db.dao()
+            if (dao.defaultAccount() == null) dao.insert(Account(
+                name = DEFAULT_ACCOUNT, type = AccountType.CASH, isDefault = true, color = categoryColor(emptyList()),
+                currency = Prefs.get(c).getString(Prefs.CURRENCY, Prefs.DEF_CURRENCY).orEmpty().ifBlank { Prefs.DEF_CURRENCY },
+            ))
+            dao.accountBalances()
+        }
+    }
+
+    /** Account for a scanned bank receipt: same card digits first, then same bank. null = ask the user (add it or use the default). */
+    suspend fun findAccount(c: Context, bank: String, cardLast4: String): Account? = withContext(Dispatchers.IO) {
+        val all = AppDatabase.get(c).dao().accounts().filterNot(Account::archived)
+        all.firstOrNull { cardLast4.isNotBlank() && it.cardLast4 == cardLast4 }
+            ?: all.firstOrNull { bank.isNotBlank() && it.bank.equals(bank.trim(), ignoreCase = true) }
+    }
+
+    /** Deletes a non-default account: its receipts, incomes and recurring payments move to the default account, its transfers go. */
+    suspend fun deleteAccount(c: Context, id: Long): Unit = withContext(Dispatchers.IO) {
+        val db = AppDatabase.get(c)
+        db.withTransaction {
+            val dao = db.dao()
+            if (dao.defaultAccount()?.id == id) return@withTransaction
+            dao.receiptsToDefault(id); dao.incomesToDefault(id); dao.recurringToDefault(id)
+            dao.deleteTransfers(id); dao.deleteAccount(id)
         }
     }
 
@@ -345,6 +440,7 @@ private fun storedReceipt(
         rawText = receipt.rawText,
         fileUri = fileUri,
         fingerprint = fingerprint(receipt.merchant, date, total),
+        accountId = receipt.accountId,
     )
 }
 
@@ -383,6 +479,7 @@ private suspend fun ReceiptDao.storeItems(id: Long, receipt: ParsedReceipt): Lis
 }
 
 internal const val UNITEMIZED = "Без расшифровки"
+const val DEFAULT_ACCOUNT = "Общий счёт"
 
 private val palette = listOf(
     0xff2e7d32, 0xff1565c0, 0xffad5700, 0xff7b1fa2, 0xff00796b, 0xffc62828,
