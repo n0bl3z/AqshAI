@@ -67,7 +67,44 @@ data class Income(
     val dateMillis: Long,
     val amountCents: Long,
     val note: String = "",
+    @ColumnInfo(defaultValue = "") val category: String = "", // income category name ("Зарплата"), "" = none
 )
+
+/** Regular payment / subscription / salary, booked automatically on [nextDateMillis] by the daily worker. */
+@Entity(tableName = "recurring")
+data class Recurring(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val amountCents: Long,
+    val currency: String,
+    val isIncome: Boolean = false,
+    val category: String = "",        // category name, "" = let the categorizer choose
+    val period: String = Period.MONTH,
+    val nextDateMillis: Long,
+    val autoBook: Boolean = true,     // create the receipt/income on the due date (false = only remind)
+    val remind: Boolean = true,       // notify the day before
+    val active: Boolean = true,
+)
+
+object Period {
+    const val WEEK = "week"
+    const val MONTH = "month"
+    const val YEAR = "year"
+}
+
+/** Savings goal. */
+@Entity(tableName = "goal")
+data class Goal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val targetCents: Long,
+    val savedCents: Long = 0,
+    val deadlineMillis: Long = 0,     // 0 = no deadline
+    val color: Int,
+)
+
+/** Row of an "income per category" report. Not a table. */
+data class IncomeSum(val category: String, val sumCents: Long)
 
 @Entity(tableName = "learned_token", primaryKeys = ["category", "token", "correction"])
 data class LearnedToken(val category: String, val token: String, val correction: Boolean, val count: Long = 1)
@@ -119,6 +156,25 @@ interface ReceiptDao {
     )
     suspend fun spentByCategory(from: Long, to: Long): List<CategorySum>
 
+    @Query("SELECT category, SUM(amountCents) AS sumCents FROM income WHERE dateMillis >= :from AND dateMillis < :to GROUP BY category ORDER BY sumCents DESC")
+    suspend fun incomeByCategory(from: Long, to: Long): List<IncomeSum>
+    @Query("SELECT * FROM receipt ORDER BY dateMillis DESC, id DESC") suspend fun allReceipts(): List<Receipt>
+    @Query("SELECT * FROM income ORDER BY dateMillis DESC, id DESC") suspend fun allIncomes(): List<Income>
+    @Query("SELECT * FROM item") suspend fun allItems(): List<Item>
+    @Update suspend fun update(i: Income)
+
+    @Insert suspend fun insert(r: Recurring): Long
+    @Update suspend fun update(r: Recurring)
+    @Delete suspend fun delete(r: Recurring)
+    @Query("SELECT * FROM recurring ORDER BY nextDateMillis") suspend fun recurring(): List<Recurring>
+    @Query("SELECT * FROM recurring WHERE active = 1 AND nextDateMillis < :before ORDER BY nextDateMillis")
+    suspend fun dueRecurring(before: Long): List<Recurring>
+
+    @Insert suspend fun insert(g: Goal): Long
+    @Update suspend fun update(g: Goal)
+    @Delete suspend fun delete(g: Goal)
+    @Query("SELECT * FROM goal ORDER BY id") suspend fun goals(): List<Goal>
+
     @Insert suspend fun insert(i: Income): Long
     @Delete suspend fun delete(i: Income)
     @Query("SELECT * FROM income WHERE dateMillis >= :from AND dateMillis < :to ORDER BY dateMillis DESC")
@@ -169,8 +225,13 @@ private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
     }
 }
 
-@Database(entities = [Category::class, Receipt::class, Item::class, Income::class, LearnedToken::class, ChatMessage::class],
-    version = 2, exportSchema = true)
+// v3 adds income.category, recurring, goal: Room generates the migration from the exported schemas (no data loss).
+@Database(
+    entities = [Category::class, Receipt::class, Item::class, Income::class, LearnedToken::class, ChatMessage::class,
+        Recurring::class, Goal::class],
+    version = 3, exportSchema = true,
+    autoMigrations = [AutoMigration(from = 2, to = 3)],
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ReceiptDao
 

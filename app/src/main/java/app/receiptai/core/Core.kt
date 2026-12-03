@@ -34,6 +34,10 @@ object Prefs {
     const val API_MODEL = "api_model"
     const val API_VISION = "api_vision" // Boolean: send the receipt image to the model
     const val CURRENCY = "currency"     // default ISO code
+    const val REMIND_DAILY = "remind_daily"   // Boolean: evening reminder to log the day's expenses
+    const val REMIND_HOUR = "remind_hour"     // Int 0..23, default DEF_REMIND_HOUR
+    const val BUDGET_ALERTS = "budget_alerts" // Boolean: notify at 80% and 100% of a category limit (default true)
+    const val DEF_REMIND_HOUR = 21
 
     const val DEF_API_URL = "https://api.openai.com/v1"
     const val DEF_API_MODEL = "gpt-4o-mini"

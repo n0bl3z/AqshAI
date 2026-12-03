@@ -5,7 +5,7 @@ Build: `./gradlew :app:assembleDebug`, unit tests: `./gradlew :app:testDebugUnit
 
 ## Product
 1. Add a receipt 3 ways: **camera photo**, **pick/paste image** (gallery + "Share to" from any app), **PDF / text / HTML documents** (e-receipts).
-2. Offline OCR: Tesseract (`assets/tessdata/rus+eng`, fast models). QR on fiscal receipts decoded with ZXing (`QR:` lines; RU FNS / KZ OFD `t=YYYYMMDDTHHMM&s=123.45`).
+2. Offline OCR: Tesseract (`assets/tessdata/rus+eng`, fast models). QR on fiscal receipts decoded with ML Kit barcode scanning (`QR:` lines; RU FNS / KZ OFD `t=YYYYMMDDTHHMM&s=123.45`).
 3. AI: **local** (rule parser + keyword dictionary + naive Bayes that learns from user corrections, zero model download, works on any phone)
    or **API** (any OpenAI-compatible endpoint: OpenAI, OpenRouter, Ollama on a home PC; optional vision = send the photo). API failure -> local.
 4. AI auto-creates categories, assigns every item; user can fix, the local model learns.
@@ -26,10 +26,18 @@ Build: `./gradlew :app:assembleDebug`, unit tests: `./gradlew :app:testDebugUnit
 | coordinator | `core/**`, `data/**`, gradle, manifest, this file |
 Contracts: the signatures in `ui/MonthPicker.kt` and `ui/ReceiptsScreen.kt`. A manual expense is a normal receipt: `Repo.saveReceipt(c, ParsedReceipt(merchant, dateMillis, totalCents, currency, rawText = "", items = mutableListOf(Item(name, 1.0, totalCents, category))), Source.MANUAL, null)`; a blank category lets the local categorizer choose.
 
+## Round 5 (smart categories, recurring payments, goals, budgets, reminders, export/backup)
+| Owner | Files |
+|---|---|
+| Codex | `ai/**` (`Analyzers.categorize`, broad category taxonomy, API prompts), `data/Backup.kt`, `work/**` (`Reminders`, daily worker, notifications), `res/drawable/ic_notification.xml`, `app/src/test/**` |
+| Gemini | `ui/**` (incl. MonthPicker/ReceiptsScreen only if needed for wiring) and non-camera `res/**` |
+| coordinator | `core/**`, `data/Data.kt`, gradle, manifest, this file |
+Contracts: `Analyzers.categorize(c, text, isIncome): String`, `Backup.exportCsv/exportJson/importJson`, `Reminders.schedule(c)` / `Reminders.bookDue(c)`, entities `Recurring`, `Goal`, `Income.category`, DAO queries in `data/Data.kt`, Prefs `REMIND_DAILY`, `REMIND_HOUR`, `BUDGET_ALERTS`.
+
 Modern-library rule: prefer a maintained library or platform API over hand-written code (java.time, Coil, Vico, OkHttp, kotlinx.serialization, ML Kit, Navigation Compose, ViewModel + StateFlow). Hand-write only glue.
 
 Data invariants that must survive any UI rewrite: `DraftStore` (draft saved in ReceiptActivity.onPause, restore prompt on app start, cleared on save/Back), `ReceiptFiles.deleteOwned` on receipt delete and abandoned drafts, `configChanges` on activities that run OCR or edit a receipt, `ParsedReceipt.warning` shown to the user, duplicate warning, `ACTION_SEND` handling, `Analyzers.learn` on category change.
-DB is version 2 with a real migration: never bump the version without a `Migration`, never use destructive fallback (users have data).
+DB is version 3 (1->2 manual `Migration`, 2->3 Room `AutoMigration` from `app/schemas`): never bump the version without a migration, never use destructive fallback (users have data).
 
 Contracts are the public signatures in `core/Core.kt` (ParsedReceipt, Prefs), `data/Data.kt` (entities, ReceiptDao, AppDatabase, Repo), `ai/Analyzers.kt` (incl. `chat`, `chatSuggestions`), `input/TextExtractor.kt`, `ui/camera/Camera.kt` (`ScanReceipt` result contract).
 Never change an existing contract signature silently: announce it to the other worker first.

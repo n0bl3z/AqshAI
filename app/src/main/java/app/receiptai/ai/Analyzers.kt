@@ -27,6 +27,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 object Analyzers {
+    /**
+     * CONTRACT (round 5, Codex): category for a manual expense or income from its description ("обед", "кофе", "зарплата").
+     * Returns a broad category name: an existing one when similar ("Кофе" -> "Кафе и рестораны"), otherwise a new
+     * general group, never an item-level name. API mode asks the model (falls back to local on failure).
+     */
+    suspend fun categorize(c: Context, text: String, isIncome: Boolean): String = TODO("round 5: Codex")
+
     private val chatMutex = Mutex()
 
     /**

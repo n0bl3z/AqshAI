@@ -63,6 +63,7 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.19.1'
     implementation 'androidx.exifinterface:exifinterface:1.4.2'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    implementation 'androidx.work:work-runtime-ktx:2.11.0' // daily worker: recurring payments, reminders, budget alerts
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0'
     implementation 'com.squareup.okhttp3:okhttp:5.5.1'
 
