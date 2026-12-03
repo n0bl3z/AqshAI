@@ -147,7 +147,7 @@ private fun parseBankReceipt(lines: List<String>, result: ParsedReceipt): Parsed
         val next = lines.getOrNull(i + 1)
         if (value.isNotEmpty() && next != null && next.first().isLowerCase()) value += " " + next
         // Masked names (black boxes) come out as "|" or 2-3 junk letters.
-        if (value.count(Char::isLetter) >= 4) values.putIfAbsent(label, value)
+        if (value.count(Char::isLetter) >= 4 && label !in values) values[label] = value
     }
     val status = lines[statusIndex]
     val party = partyLabels.firstNotNullOfOrNull { values[it] } ?: status
