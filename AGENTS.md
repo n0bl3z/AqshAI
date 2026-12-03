@@ -18,6 +18,14 @@ Build: `./gradlew :app:assembleDebug`, unit tests: `./gradlew :app:testDebugUnit
 | Compose UI worker (Gemini) | `ui/**` except `ui/camera/**`, all non-camera `res/**`, `<activity>` entries; may delete the legacy UI lines from `app/build.gradle` (appcompat, material, recyclerview, viewBinding) once nothing uses them |
 | coordinator | `core/**`, other gradle changes, permissions, this file |
 
+## Round 4 (month picker, all receipts, quick expense, center "+")
+| Owner | Files |
+|---|---|
+| Codex | `ui/MonthPicker.kt` (`MonthPickerSheet`), `ui/ReceiptsScreen.kt` (`ReceiptsScreen`), tests for any pure logic they add |
+| Gemini | every other `ui/**` file and non-camera `res/**`: wiring routes/calls of the two Codex composables, quick expense sheet, centered "+" with Material shape morph |
+| coordinator | `core/**`, `data/**`, gradle, manifest, this file |
+Contracts: the signatures in `ui/MonthPicker.kt` and `ui/ReceiptsScreen.kt`. A manual expense is a normal receipt: `Repo.saveReceipt(c, ParsedReceipt(merchant, dateMillis, totalCents, currency, rawText = "", items = mutableListOf(Item(name, 1.0, totalCents, category))), Source.MANUAL, null)`; a blank category lets the local categorizer choose.
+
 Modern-library rule: prefer a maintained library or platform API over hand-written code (java.time, Coil, Vico, OkHttp, kotlinx.serialization, ML Kit, Navigation Compose, ViewModel + StateFlow). Hand-write only glue.
 
 Data invariants that must survive any UI rewrite: `DraftStore` (draft saved in ReceiptActivity.onPause, restore prompt on app start, cleared on save/Back), `ReceiptFiles.deleteOwned` on receipt delete and abandoned drafts, `configChanges` on activities that run OCR or edit a receipt, `ParsedReceipt.warning` shown to the user, duplicate warning, `ACTION_SEND` handling, `Analyzers.learn` on category change.
