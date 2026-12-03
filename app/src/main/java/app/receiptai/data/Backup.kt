@@ -17,7 +17,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
-private const val BACKUP_VERSION = 3
+private const val BACKUP_VERSION = 2
+private const val DEFAULT_ACCOUNT_NAME = "Общий счёт"
 
 /** CONTRACT (round 5, Codex): export and backup. All functions switch to Dispatchers.IO themselves. */
 @OptIn(ExperimentalSerializationApi::class)
@@ -27,7 +28,8 @@ object Backup {
         val snapshot = db.withTransaction {
             val dao = db.dao()
             BackupData(BACKUP_VERSION, dao.categories().map(::BackupCategory), dao.allReceipts().map(::BackupReceipt),
-                dao.allItems().map(::BackupItem), dao.allIncomes().map(::BackupIncome))
+                dao.allItems().map(::BackupItem), dao.allIncomes().map(::BackupIncome),
+                accounts = dao.accounts().map(::BackupAccount))
         }
         val currency = Prefs.get(c).getString(Prefs.CURRENCY, Prefs.DEF_CURRENCY).orEmpty().ifBlank { Prefs.DEF_CURRENCY }
         val stream = c.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для экспорта")
@@ -44,6 +46,7 @@ object Backup {
                 dao.allItems().map(::BackupItem), dao.allIncomes().map(::BackupIncome),
                 dao.learnedTokens().map(::BackupToken), dao.chat().map(::BackupChat),
                 dao.recurring().map(::BackupRecurring), dao.goals().map(::BackupGoal),
+                dao.accounts().map(::BackupAccount), dao.transfers().map(::BackupTransfer),
             )
         }
         val stream = c.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл для экспорта")
@@ -61,6 +64,9 @@ object Backup {
             val dao = db.dao()
             dao.deleteAllItems(); dao.deleteAllReceipts(); dao.deleteAllCategories(); dao.deleteAllIncomes()
             dao.deleteAllLearnedTokens(); dao.deleteAllChat(); dao.deleteAllRecurring(); dao.deleteAllGoals()
+            dao.deleteAllTransfers()
+            dao.deleteAllAccounts()
+            backup.accounts.forEach { dao.insert(it.entity()) }
             backup.categories.forEach { check(dao.insert(it.entity()) != -1L) }
             receipts.forEach { dao.insert(it) }
             dao.insertItems(backup.items.map(BackupItem::entity))
@@ -69,6 +75,7 @@ object Backup {
             backup.chat.forEach { dao.insert(it.entity()) }
             backup.recurring.forEach { dao.insert(it.entity()) }
             backup.goals.forEach { dao.insert(it.entity()) }
+            backup.transfers.forEach { dao.insert(it.entity()) }
         }
         receipts.size
     }
@@ -90,18 +97,23 @@ private fun existingAttachment(c: Context, value: String?): String? {
 internal fun writeBackupCsv(out: Appendable, data: BackupData, defaultCurrency: String, zone: ZoneId) {
     fun date(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate().toString()
     fun amount(cents: Long) = BigDecimal.valueOf(cents, 2).toPlainString()
+    val accounts = data.accounts.associateBy(BackupAccount::id)
+    fun accountName(id: Long) = accounts[id]?.name ?: DEFAULT_ACCOUNT_NAME
 
     out.append('\uFEFF')
-    out.csvRow("Дата", "Тип", "Категория", "Название", "Продавец/Примечание", "Сумма", "Валюта")
+    out.csvRow("Дата", "Тип", "Категория", "Название", "Продавец/Примечание", "Сумма", "Валюта", "Счёт")
     val receipts = data.receipts.associateBy(BackupReceipt::id)
     val categories = data.categories.associateBy(BackupCategory::id)
     data.items.forEach { item ->
         val receipt = receipts.getValue(item.receiptId)
         out.csvRow(date(receipt.dateMillis), "Расход", categories.getValue(item.categoryId).name,
-            item.name, receipt.merchant, amount(item.sumCents), receipt.currency.ifBlank { defaultCurrency })
+            item.name, receipt.merchant, amount(item.sumCents), receipt.currency.ifBlank { defaultCurrency },
+            accountName(receipt.accountId))
     }
     data.incomes.forEach { income ->
-        out.csvRow(date(income.dateMillis), "Доход", income.category, "", income.note, amount(income.amountCents), defaultCurrency)
+        val currency = accounts[income.accountId]?.currency?.ifBlank { defaultCurrency } ?: defaultCurrency
+        out.csvRow(date(income.dateMillis), "Доход", income.category, "", income.note, amount(income.amountCents),
+            currency, accountName(income.accountId))
     }
 }
 
@@ -126,16 +138,28 @@ internal data class BackupData(
     @Required val chat: List<BackupChat> = emptyList(),
     @Required val recurring: List<BackupRecurring> = emptyList(),
     @Required val goals: List<BackupGoal> = emptyList(),
+    val accounts: List<BackupAccount> = emptyList(),
+    val transfers: List<BackupTransfer> = emptyList(),
 ) {
     fun validate() {
-        require(version == BACKUP_VERSION) { "Эта версия резервной копии не поддерживается" }
+        // The previous release wrote the Room schema version (3) before the backup format had its own version.
+        require(version in 1..3) { "Эта версия резервной копии не поддерживается" }
         val categoryIds = checkedIds(categories.map(BackupCategory::id))
         val receiptIds = checkedIds(receipts.map(BackupReceipt::id))
+        val accountIds = checkedIds(accounts.map(BackupAccount::id))
+        checkedIds(transfers.map(BackupTransfer::id))
         checkedIds(items.map(BackupItem::id))
         checkedIds(incomes.map(BackupIncome::id))
         checkedIds(chat.map(BackupChat::id))
         checkedIds(recurring.map(BackupRecurring::id))
         checkedIds(goals.map(BackupGoal::id))
+        fun knownAccount(id: Long) = id == 0L || id in accountIds
+        require((version == BACKUP_VERSION || accounts.isEmpty() && transfers.isEmpty()) &&
+            accounts.count(BackupAccount::isDefault) <= 1 &&
+            receipts.all { knownAccount(it.accountId) } && incomes.all { knownAccount(it.accountId) } &&
+            recurring.all { knownAccount(it.accountId) } &&
+            transfers.all { it.fromAccountId in accountIds && it.toAccountId in accountIds && it.fromAccountId != it.toAccountId }
+        ) { "В резервной копии есть неизвестные счета или неверные переводы" }
         require(categories.map(BackupCategory::name).distinct().size == categories.size &&
             learnedTokens.map { Triple(it.category, it.token, it.correction) }.distinct().size == learnedTokens.size &&
             items.all { it.receiptId in receiptIds && it.categoryId in categoryIds && it.qty.isFinite() } &&
@@ -162,9 +186,12 @@ internal data class BackupCategory(val id: Long, val name: String, val color: In
 internal data class BackupReceipt(
     val id: Long, val merchant: String, val dateMillis: Long, val totalCents: Long, val currency: String,
     val source: String, val rawText: String, val fileUri: String?, val fingerprint: String,
+    val accountId: Long = 0,
 ) {
-    constructor(r: Receipt) : this(r.id, r.merchant, r.dateMillis, r.totalCents, r.currency, r.source, r.rawText, r.fileUri, r.fingerprint)
-    fun entity(attachment: String?) = Receipt(id, merchant, dateMillis, totalCents, currency, source, rawText, attachment, fingerprint)
+    constructor(r: Receipt) : this(
+        r.id, r.merchant, r.dateMillis, r.totalCents, r.currency, r.source, r.rawText, r.fileUri, r.fingerprint, r.accountId,
+    )
+    fun entity(attachment: String?) = Receipt(id, merchant, dateMillis, totalCents, currency, source, rawText, attachment, fingerprint, accountId)
 }
 
 @Serializable
@@ -174,9 +201,11 @@ internal data class BackupItem(val id: Long, val receiptId: Long, val name: Stri
 }
 
 @Serializable
-internal data class BackupIncome(val id: Long, val dateMillis: Long, val amountCents: Long, val note: String, val category: String) {
-    constructor(i: Income) : this(i.id, i.dateMillis, i.amountCents, i.note, i.category)
-    fun entity() = Income(id, dateMillis, amountCents, note, category)
+internal data class BackupIncome(
+    val id: Long, val dateMillis: Long, val amountCents: Long, val note: String, val category: String, val accountId: Long = 0,
+) {
+    constructor(i: Income) : this(i.id, i.dateMillis, i.amountCents, i.note, i.category, i.accountId)
+    fun entity() = Income(id, dateMillis, amountCents, note, category, accountId)
 }
 
 @Serializable
@@ -196,11 +225,29 @@ internal data class BackupRecurring(
     val id: Long, val name: String, val amountCents: Long, val currency: String, val isIncome: Boolean,
     val category: String, val period: String, val nextDateMillis: Long, val autoBook: Boolean, val remind: Boolean, val active: Boolean,
     val anchorDay: Int = 0,
+    val accountId: Long = 0,
 ) {
     constructor(r: Recurring) : this(r.id, r.name, r.amountCents, r.currency, r.isIncome, r.category, r.period,
-        r.nextDateMillis, r.autoBook, r.remind, r.active, r.anchorDay)
+        r.nextDateMillis, r.autoBook, r.remind, r.active, r.anchorDay, r.accountId)
     fun entity() = Recurring(id, name, amountCents, currency, isIncome, category, period, nextDateMillis,
-        autoBook, remind, active, anchorDay = anchorDay)
+        autoBook, remind, active, anchorDay = anchorDay, accountId = accountId)
+}
+
+@Serializable
+internal data class BackupAccount(
+    val id: Long, val name: String, val type: String, val bank: String, val cardLast4: String,
+    val currency: String, val initialCents: Long, val color: Int, val isDefault: Boolean, val archived: Boolean,
+) {
+    constructor(a: Account) : this(a.id, a.name, a.type, a.bank, a.cardLast4, a.currency, a.initialCents, a.color, a.isDefault, a.archived)
+    fun entity() = Account(id, name, type, bank, cardLast4, currency, initialCents, color, isDefault, archived)
+}
+
+@Serializable
+internal data class BackupTransfer(
+    val id: Long, val fromAccountId: Long, val toAccountId: Long, val amountCents: Long, val dateMillis: Long, val note: String,
+) {
+    constructor(t: Transfer) : this(t.id, t.fromAccountId, t.toAccountId, t.amountCents, t.dateMillis, t.note)
+    fun entity() = Transfer(id, fromAccountId, toAccountId, amountCents, dateMillis, note)
 }
 
 @Serializable

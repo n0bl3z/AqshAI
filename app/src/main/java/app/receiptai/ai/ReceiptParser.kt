@@ -154,6 +154,120 @@ private val homoglyphs = mapOf('T' to 'Т', 'u' to 'и', 'n' to 'п', 'a' to 'а
     'O' to 'О', 'P' to 'Р', 'C' to 'С', 'X' to 'Х')
 private fun cyrillic(s: String) = String(CharArray(s.length) { homoglyphs[s[it]] ?: s[it] })
 
+private fun bankKey(s: String) = cyrillic(s.trim().uppercase(Locale.ROOT)).replace(ocrSpaces, " ")
+
+private val bankAliases = mapOf(
+    "Kaspi" to listOf("Kaspi.kz", "Kaspi Gold", "Kaspi Bank", "Каспи", "Каспи банк"),
+    "Halyk" to listOf("Homebank", "Home Bank", "Halyk Homebank", "Halyk Bank", "Халык", "Халык Банк", "Народный банк", "Народный банк Казахстана"),
+    "Freedom" to listOf("Freedom Bank", "Freedom Finance", "Фридом", "Фридом Банк"),
+    "Jusan" to listOf("Jusan Bank", "Жусан", "Жусан Банк"),
+    "Forte" to listOf("Forte Bank", "ForteBank", "Форте", "Форте Банк"),
+    "BCC" to listOf("БЦК", "ЦентрКредит", "Банк ЦентрКредит", "CenterCredit", "Bank CenterCredit"),
+    "Home Credit" to listOf("Home Credit Bank", "HomeCredit", "Хоум Кредит", "Хоум Кредит Банк"),
+    "Eurasian" to listOf("Eurasian Bank", "Евразийский банк", "Евразийский"),
+    "Bereke" to listOf("Bereke Bank", "Береке", "Береке Банк"),
+    "RBK" to listOf("Bank RBK", "RBK Bank", "Банк РБК", "РБК"),
+    "Altyn" to listOf("Altyn Bank", "AltynBank", "Алтын", "Алтын Банк"),
+    "Отбасы" to listOf("Отбасы банк", "Otbasy", "Otbasy Bank"),
+    "Сбер" to listOf("Сбербанк", "Sber", "Sberbank"),
+    "Т-Банк" to listOf("Т Банк", "T-Bank", "T Bank", "Тинькофф", "Тинькофф Банк", "Tinkoff", "Tinkoff Bank"),
+    "ВТБ" to listOf("VTB", "Банк ВТБ", "VTB Bank"),
+    "Альфа" to listOf("Альфа-Банк", "Альфа Банк", "Alfa-Bank", "Alfa Bank"),
+).flatMap { (bank, aliases) -> (aliases + bank).map { bankKey(it) to bank } }.toMap()
+
+private val bankPattern = Regex(
+    """(?<![\p{L}\p{N}])(?:${bankAliases.keys.sortedByDescending(String::length).joinToString("|", transform = Regex::escape)})(?![\p{L}\p{N}])""",
+)
+
+internal fun canonicalReceiptBank(value: String): String = bankAliases[bankKey(value)].orEmpty()
+
+private fun banksIn(line: String): List<String> =
+    bankPattern.findAll(bankKey(line)).map { bankAliases.getValue(it.value) }.distinct().toList()
+
+private val issuerLabel = Regex(
+    """^(?:(?:банк[- ]?)?эмитент|банк (?:карты|плательщика|держателя|клиента)|(?:card )?issuer(?: bank)?)(?!\p{L})\s*[:=\-]?\s*""",
+)
+private val debitLabel = Regex(
+    """^(?:откуда|отправитель|отправлено из|(?:банк|карта|сч[её]т) отправителя|списано с|(?:карта|сч[её]т) списания)(?!\p{L})\s*[:=\-]?\s*""",
+)
+private val creditLabel = Regex(
+    """^(?:куда|зачислено на|получено на|банк получателя|(?:карта|сч[её]т) получателя|на (?:карту|сч[её]т))(?!\p{L})\s*[:=\-]?\s*""",
+)
+private val payerCardLine = Regex(
+    """^(?:номер карты|карта|pan|card(?: number)?|master\s?card|visa|мир)(?!\p{L})""",
+    RegexOption.IGNORE_CASE,
+)
+private val cardMetadata = Regex(
+    """(?<!\p{L})(?:терминал|мерчант|номер (?:операции|чека|терминала)|код (?:авторизации|операции)|rrn|terminal|auth(?:orization)?|approval|reference)(?!\p{L})""",
+    RegexOption.IGNORE_CASE,
+)
+private val maskedCard = Regex(
+    """(?<![*•●xх×.…])(?:[*•●xх×]++|\.{3,}+|…++)\s*([0-9]{4})(?![\p{L}\p{N}])""",
+    RegexOption.IGNORE_CASE,
+)
+private val wholeCardLast4 = Regex("[0-9]{4}")
+
+internal data class ReceiptCard(val bank: String, val last4: String)
+
+internal fun detectReceiptCard(rawText: String): ReceiptCard = detectReceiptCard(receiptLines(rawText))
+
+private fun detectReceiptCard(lines: List<String>): ReceiptCard {
+    val labels = lines.map { cyrillic(it).lowercase(Locale.ROOT) }
+    val status = labels.indexOfFirst(bankStatus::containsMatchIn)
+    val appReceipt = status >= 0 && lines.none { totalLine.matches(it) }
+    val incoming = appReceipt && incomeStatus.containsMatchIn(labels[status])
+    val ownLabel = if (incoming) creditLabel else debitLabel
+    val otherLabel = if (incoming) debitLabel else creditLabel
+    val accountLines = lines.indices.filter { ownLabel.containsMatchIn(labels[it]) }
+    val cardLines = lines.indices.filter { index ->
+        !otherLabel.containsMatchIn(labels[index]) &&
+            (payerCardLine.containsMatchIn(lines[index]) || payerCardLine.containsMatchIn(labels[index]))
+    }
+
+    // A terminal's acquiring bank belongs to the merchant. Only an issuer label or the payer's card identifies their bank.
+    val issuer = lines.indices.filter { index ->
+        issuerLabel.containsMatchIn(labels[index]) || issuerLabel.containsMatchIn(lines[index].lowercase(Locale.ROOT))
+    }
+    fun labelledBanks(indices: List<Int>): List<String> = indices.flatMap { index ->
+        val own = lines[index]
+        banksIn(own).ifEmpty { listOfNotNull(lines.getOrNull(index + 1)?.let(::canonicalReceiptBank)?.takeIf(String::isNotEmpty)) }
+    }.distinct()
+
+    val headerBank = if (appReceipt) (lines.take(status) +
+        lines[status].take(bankStatus.find(labels[status])?.range?.first ?: 0)).mapNotNull { line ->
+        // Other fields can name the counterparty or acquirer, even on an app receipt.
+        canonicalReceiptBank(line).ifEmpty {
+            val header = line.replaceFirst(Regex("""^(?:Квитанция|Чек)\s+""", RegexOption.IGNORE_CASE), "")
+            canonicalReceiptBank(header)
+        }.takeIf(String::isNotEmpty)
+    }.distinct() else emptyList()
+    val bank = sequenceOf(labelledBanks(accountLines), labelledBanks(issuer), labelledBanks(cardLines), headerBank)
+        .firstOrNull(List<String>::isNotEmpty)?.singleOrNull().orEmpty()
+
+    fun last4(indices: List<Int>): List<String> = indices.mapNotNull { index ->
+        val line = lines[index]
+        val end = listOfNotNull(cardMetadata.find(line)?.range?.first, cardMetadata.find(labels[index])?.range?.first).minOrNull()
+        if (end != null) maskedCard.find(line.take(end))?.groupValues?.get(1)
+        else maskedCard.find(line)?.groupValues?.get(1)
+            ?: lines.getOrNull(index + 1)?.let { maskedCard.matchEntire(it)?.groupValues?.get(1) }
+    }.distinct()
+    val standalone = lines.mapIndexedNotNull { index, line ->
+        val previous = labels.getOrNull(index - 1).orEmpty()
+        val originalPrevious = lines.getOrNull(index - 1).orEmpty()
+        if (otherLabel.containsMatchIn(previous) || cardMetadata.containsMatchIn(previous) ||
+            cardMetadata.containsMatchIn(originalPrevious)) null
+        else maskedCard.matchEntire(line)?.groupValues?.get(1)
+    }.distinct()
+    val last4 = sequenceOf(last4(accountLines), last4(cardLines), standalone)
+        .firstOrNull(List<String>::isNotEmpty)?.singleOrNull().orEmpty()
+    return ReceiptCard(bank, last4)
+}
+
+internal fun validReceiptCardLast4(value: String): String = value.takeIf(wholeCardLast4::matches).orEmpty()
+
+private fun receiptLines(rawText: String) =
+    rawText.lineSequence().map { it.replace(ocrSpaces, " ").trim() }.filter(String::isNotEmpty).toList()
+
 private fun parseBankReceipt(lines: List<String>, result: ParsedReceipt): ParsedReceipt? {
     val statusIndex = lines.indexOfFirst { bankStatus.containsMatchIn(cyrillic(it)) }
     if (statusIndex < 0 || lines.any { totalLine.matchEntire(it) != null }) return null // fiscal receipts have ИТОГО
@@ -185,13 +299,14 @@ private fun parseBankReceipt(lines: List<String>, result: ParsedReceipt): Parsed
 }
 
 internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
-    val lines = rawText.lineSequence().map { it.replace(ocrSpaces, " ").trim() }.filter(String::isNotEmpty).toList()
+    val lines = receiptLines(rawText)
     val hasCurrency = { pattern: String -> Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(rawText) }
+    val card = detectReceiptCard(lines)
     val result = ParsedReceipt(rawText = rawText, currency = when {
         hasCurrency("""₸|\b(KZT|тенге|тг)\b""") -> "KZT"
         hasCurrency("""₽|\b(RUB|руб)\b""") -> "RUB"
         else -> ""
-    })
+    }, bank = card.bank, cardLast4 = card.last4)
     parseBankReceipt(lines, result)?.let { return it }
     val merchantIndex = lines.indexOfFirst {
         merchantLine.containsMatchIn(it) && !isService(it.trimStart('|', '*', ' '))

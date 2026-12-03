@@ -86,11 +86,15 @@ object Reminders {
                     val dateMillis = due.toInstant().toEpochMilli()
                     if (current.autoBook) {
                         if (current.isIncome) {
-                            dao.insert(Income(dateMillis = dateMillis, amountCents = current.amountCents, note = current.name, category = category))
+                            dao.insert(Income(
+                                dateMillis = dateMillis, amountCents = current.amountCents, note = current.name, category = category,
+                                accountId = current.accountId,
+                            ))
                         } else {
                             val receipt = ParsedReceipt(
                                 merchant = current.name, dateMillis = dateMillis, totalCents = current.amountCents, currency = current.currency,
                                 items = mutableListOf(ParsedReceipt.Item(current.name, 1.0, current.amountCents, category)),
+                                accountId = current.accountId,
                             )
                             Repo.saveReceipt(c, receipt, Source.MANUAL, null)
                         }
