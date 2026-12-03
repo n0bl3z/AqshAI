@@ -22,8 +22,10 @@ android {
     buildTypes {
         release {
             minifyEnabled true
+            ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } // phones are ARM; x86 is emulator-only (debug keeps it)
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.debug // shortcut: debug key for sideloading; add a real keystore before any store release
         }
     }
 
