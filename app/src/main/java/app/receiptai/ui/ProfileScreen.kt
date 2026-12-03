@@ -27,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -139,6 +141,8 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 fun ProfileScreen(
     dataVersion: Long,
     onOpenAllReceipts: () -> Unit,
+    onOpenRecurring: () -> Unit,
+    onOpenGoals: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenSettings: () -> Unit,
     onCurrencyChanged: () -> Unit,
@@ -264,6 +268,54 @@ fun ProfileScreen(
                         )
                         HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         ListItem(
+                            modifier = Modifier.clickable(onClick = onOpenRecurring),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(badgeShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                            headlineContent = { Text(stringResource(R.string.profile_row_recurring)) },
+                            supportingContent = { Text(stringResource(R.string.profile_row_recurring_sub)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ListItem(
+                            modifier = Modifier.clickable(onClick = onOpenGoals),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(badgeShape)
+                                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            },
+                            headlineContent = { Text(stringResource(R.string.profile_row_goals)) },
+                            supportingContent = { Text(stringResource(R.string.profile_row_goals_sub)) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        ListItem(
                             modifier = Modifier.clickable(onClick = onOpenCategories),
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = {
@@ -306,8 +358,8 @@ fun ProfileScreen(
                                     )
                                 }
                             },
-                            headlineContent = { Text(stringResource(R.string.profile_row_ai_settings)) },
-                            supportingContent = { Text(state.aiStatus) },
+                            headlineContent = { Text(stringResource(R.string.title_settings)) },
+                            supportingContent = { Text(stringResource(R.string.profile_row_settings_sub)) },
                             trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
                         )
                         HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)

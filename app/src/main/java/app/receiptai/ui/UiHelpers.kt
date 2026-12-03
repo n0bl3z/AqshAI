@@ -397,4 +397,16 @@ object Formatters {
 
     fun isTransferCategory(name: String?): Boolean =
         name?.trim().equals("Переводы", ignoreCase = true)
+
+    fun mergeIncomeCategories(existing: List<String>, defaults: List<String>): List<String> {
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<String>()
+        for (raw in existing + defaults) {
+            val clean = raw.trim()
+            if (clean.isEmpty()) continue
+            val key = clean.lowercase(Locale.ROOT)
+            if (seen.add(key)) result.add(clean)
+        }
+        return result
+    }
 }

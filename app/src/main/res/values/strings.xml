@@ -12,7 +12,9 @@
     <string name="title_receipt">Чек</string>
     <string name="title_new_receipt">Новый чек</string>
     <string name="title_categories">Категории</string>
-    <string name="title_settings">Настройки ИИ</string>
+    <string name="title_settings">Настройки</string>
+    <string name="title_recurring">Регулярные платежи</string>
+    <string name="title_goals">Цели накоплений</string>
     <string name="title_chat">ИИ-помощник</string>
     <string name="title_profile">Профиль</string>
 
@@ -53,6 +55,111 @@
     <string name="label_category_auto">Авто</string>
     <string name="label_expense_default">Расход</string>
     <string name="toast_expense_saved">Расход сохранён</string>
+    <string name="toast_saved_in_category">Сохранено в «%1$s»</string>
+    <string name="error_save_income">Не удалось сохранить доход: %1$s</string>
+    <string name="categorizing_short">Определяю…</string>
+
+    <!-- Default income categories -->
+    <string name="income_cat_salary">Зарплата</string>
+    <string name="income_cat_side">Подработка</string>
+    <string name="income_cat_transfers">Переводы</string>
+    <string name="income_cat_cashback">Кэшбэк и бонусы</string>
+    <string name="label_income_uncategorized">Без категории</string>
+
+    <!-- Home cards: Budgets, Forecast, Upcoming, Goals -->
+    <string name="section_budgets">Бюджеты</string>
+    <string name="section_forecast">Прогноз</string>
+    <string name="label_spent_so_far">Потрачено</string>
+    <string name="label_avg_per_day">В среднем в день</string>
+    <string name="label_month_end_forecast">Прогноз на конец месяца</string>
+    <string name="label_can_spend_per_day">Можно тратить в день: %1$s</string>
+    <string name="section_upcoming_payments">Ближайшие платежи</string>
+    <string name="section_goals_home">Цели накоплений</string>
+    <string name="home_goals_empty_sub">Поставьте цель и отслеживайте прогресс</string>
+
+    <!-- Analytics: Incomes by category -->
+    <string name="section_incomes_by_category">Доходы по категориям</string>
+
+    <!-- Recurring payments screen -->
+    <string name="profile_row_recurring">Регулярные платежи</string>
+    <string name="profile_row_recurring_sub">Подписки, аренда и зарплата</string>
+    <string name="profile_row_goals">Цели накоплений</string>
+    <string name="profile_row_goals_sub">Копилка с прогрессом и сроками</string>
+    <string name="recurring_expenses_group">Расходы</string>
+    <string name="recurring_incomes_group">Доходы</string>
+    <string name="recurring_monthly_total">В месяц: %1$s</string>
+    <string name="recurring_next_date">След.: %1$s</string>
+    <string name="recurring_period_week">Неделя</string>
+    <string name="recurring_period_month">Месяц</string>
+    <string name="recurring_period_year">Год</string>
+    <string name="recurring_period_week_adj">Еженедельно</string>
+    <string name="recurring_period_month_adj">Ежемесячно</string>
+    <string name="recurring_period_year_adj">Ежегодно</string>
+    <string name="recurring_empty_title">Нет регулярных платежей</string>
+    <string name="recurring_empty_subtitle">Добавьте подписки, аренду или зарплату — приложение напомнит и запишет их автоматически</string>
+    <string name="action_add_recurring">Добавить платёж</string>
+    <string name="sheet_recurring_new">Новый регулярный платёж</string>
+    <string name="sheet_recurring_edit">Редактировать платёж</string>
+    <string name="hint_recurring_name">Название (подписка, аренда, зарплата…)</string>
+    <string name="error_name_empty">Введите название</string>
+    <string name="label_period">Период</string>
+    <string name="label_first_date">Первая дата</string>
+    <string name="switch_auto_book">Записывать автоматически</string>
+    <string name="switch_remind_day_before">Напомнить за день</string>
+    <string name="badge_auto_book">Автозапись</string>
+    <string name="badge_remind">Напоминание</string>
+    <string name="toast_recurring_saved">Регулярный платёж сохранён</string>
+    <string name="toast_recurring_deleted">Удалено: %1$s</string>
+    <string name="action_undo">Отменить</string>
+
+    <!-- Goals screen -->
+    <string name="goals_empty_title">Пока нет целей</string>
+    <string name="goals_empty_subtitle">Создайте цель накоплений — мы подскажем, сколько откладывать каждый месяц</string>
+    <string name="action_add_goal">Добавить цель</string>
+    <string name="sheet_goal_new">Новая цель</string>
+    <string name="sheet_goal_edit">Редактировать цель</string>
+    <string name="hint_goal_name">Название цели (отпуск, подушка…)</string>
+    <string name="hint_goal_target">Целевая сумма</string>
+    <string name="hint_goal_saved">Уже накоплено</string>
+    <string name="label_goal_deadline">Срок (необязательно)</string>
+    <string name="action_pick_deadline">Выбрать срок</string>
+    <string name="action_clear_deadline">Убрать срок</string>
+    <string name="goal_deadline_until">До %1$s</string>
+    <string name="goal_need_per_month">Нужно откладывать %1$s в месяц</string>
+    <string name="goal_reached">Цель достигнута</string>
+    <string name="goal_overdue">Срок прошёл · осталось %1$s</string>
+    <string name="action_goal_deposit">Пополнить</string>
+    <string name="action_goal_withdraw">Снять</string>
+    <string name="label_goal_current">Накоплено: %1$s из %2$s</string>
+    <string name="action_edit">Изменить</string>
+    <string name="dialog_delete_goal_title">Удалить цель «%1$s»?</string>
+    <string name="dialog_delete_goal_body">Цель накоплений будет удалена без возможности восстановления.</string>
+    <string name="toast_goal_saved">Цель сохранена</string>
+    <string name="toast_goal_deleted">Цель удалена</string>
+    <string name="toast_goal_updated">Накопления обновлены</string>
+
+    <!-- Settings: Notifications & Data -->
+    <string name="profile_row_settings_sub">ИИ, уведомления и резервные копии</string>
+    <string name="section_notifications">Уведомления</string>
+    <string name="switch_remind_daily">Напоминать записать расходы</string>
+    <string name="label_remind_time">Время напоминания</string>
+    <string name="dialog_remind_time_title">Время напоминания</string>
+    <string name="switch_budget_alerts">Предупреждать о превышении бюджета</string>
+    <string name="toast_notifications_denied">Разрешите уведомления в настройках устройства</string>
+    <string name="section_data">Данные</string>
+    <string name="action_export_csv">Экспорт в CSV</string>
+    <string name="action_export_csv_sub">Таблица расходов и доходов для Excel</string>
+    <string name="action_backup_json">Резервная копия</string>
+    <string name="action_backup_json_sub">Сохранить все данные в JSON-файл</string>
+    <string name="action_restore_json">Восстановить из копии</string>
+    <string name="action_restore_json_sub">Загрузить ранее сохранённый JSON-файл</string>
+    <string name="dialog_restore_title">Восстановить из копии?</string>
+    <string name="dialog_restore_body">Текущие данные будут заменены</string>
+    <string name="action_restore">Восстановить</string>
+    <string name="toast_export_csv_ok">Экспортировано в CSV</string>
+    <string name="toast_backup_json_ok">Резервная копия сохранена</string>
+    <string name="toast_restore_json_ok">Восстановлено чеков: %1$d</string>
+    <string name="error_data_operation">Ошибка: %1$s</string>
 
     <!-- OCR & AI pipeline -->
     <string name="recognizing_receipt">Распознаю чек…</string>
@@ -152,7 +259,6 @@
     <string name="profile_stats_summary">Чеков: %1$d · Категорий: %2$d</string>
     <string name="profile_row_categories">Категории</string>
     <string name="profile_row_categories_sub">Цвета, названия и лимиты</string>
-    <string name="profile_row_ai_settings">Настройки ИИ</string>
     <string name="profile_row_currency">Валюта по умолчанию</string>
     <string name="profile_row_about">О приложении</string>
     <string name="profile_row_about_sub">Версия %1$s · офлайн OCR и ИИ</string>

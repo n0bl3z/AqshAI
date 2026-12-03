@@ -38,7 +38,10 @@ data class AppUiState(
     val showDraftRestore: Boolean = false,
     val showMonthPicker: Boolean = false,
     val showAddIncome: Boolean = false,
+    val savingQuickIncome: Boolean = false,
+    val incomeCategories: List<String> = emptyList(),
     val showAddExpense: Boolean = false,
+    val savingQuickExpense: Boolean = false,
     val expenseCategories: List<String> = emptyList(),
     val pendingOpenEditorId: Long? = null,
     val toastMessage: String? = null,
@@ -102,32 +105,77 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openAddIncomeDialog() {
-        _state.update { it.copy(showAddIncome = true) }
+        val defaults = defaultIncomeCategories()
+        _state.update {
+            it.copy(
+                showAddIncome = true,
+                savingQuickIncome = false,
+                incomeCategories = if (it.incomeCategories.isEmpty()) defaults else it.incomeCategories,
+            )
+        }
+        viewModelScope.launch {
+            val existing = withContext(Dispatchers.IO) {
+                AppDatabase.get(app).dao().allIncomes().map { it.category }
+            }
+            val merged = Formatters.mergeIncomeCategories(existing, defaults)
+            _state.update { it.copy(incomeCategories = merged) }
+        }
     }
 
     fun dismissAddIncomeDialog() {
+        if (_state.value.savingQuickIncome) return
         _state.update { it.copy(showAddIncome = false) }
     }
 
-    fun saveIncome(dateMillis: Long, amountCents: Long, note: String) {
-        _state.update { it.copy(showAddIncome = false) }
+    fun saveIncome(dateMillis: Long, amountCents: Long, note: String, category: String) {
+        if (_state.value.savingQuickIncome) return
+        _state.update { it.copy(savingQuickIncome = true) }
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                AppDatabase.get(app).dao().insert(
-                    Income(dateMillis = dateMillis, amountCents = amountCents, note = note.trim()),
-                )
-            }
-            _state.update {
-                it.copy(
-                    dataVersion = it.dataVersion + 1L,
-                    toastMessage = app.getString(R.string.toast_income_saved),
-                )
+            try {
+                val cleanNote = note.trim()
+                val chosen = category.trim().ifEmpty {
+                    Analyzers.categorize(app, cleanNote, isIncome = true).trim()
+                }
+                withContext(Dispatchers.IO) {
+                    AppDatabase.get(app).dao().insert(
+                        Income(
+                            dateMillis = dateMillis,
+                            amountCents = amountCents,
+                            note = cleanNote,
+                            category = chosen,
+                        ),
+                    )
+                }
+                val toast = if (chosen.isNotEmpty()) {
+                    app.getString(R.string.toast_saved_in_category, chosen)
+                } else {
+                    app.getString(R.string.toast_income_saved)
+                }
+                _state.update {
+                    it.copy(
+                        showAddIncome = false,
+                        savingQuickIncome = false,
+                        dataVersion = it.dataVersion + 1L,
+                        toastMessage = toast,
+                    )
+                }
+            } catch (e: CancellationException) {
+                _state.update { it.copy(savingQuickIncome = false) }
+                throw e
+            } catch (t: Throwable) {
+                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                _state.update {
+                    it.copy(
+                        savingQuickIncome = false,
+                        toastMessage = app.getString(R.string.error_save_income, reason),
+                    )
+                }
             }
         }
     }
 
     fun openAddExpenseSheet() {
-        _state.update { it.copy(showAddExpense = true) }
+        _state.update { it.copy(showAddExpense = true, savingQuickExpense = false) }
         viewModelScope.launch {
             val categories = withContext(Dispatchers.IO) {
                 AppDatabase.get(app).dao().categories().map { it.name }
@@ -137,46 +185,71 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissAddExpenseSheet() {
+        if (_state.value.savingQuickExpense) return
         _state.update { it.copy(showAddExpense = false) }
     }
 
     fun saveQuickExpense(dateMillis: Long, amountCents: Long, description: String, category: String) {
-        _state.update { it.copy(showAddExpense = false) }
+        if (_state.value.savingQuickExpense) return
+        _state.update { it.copy(savingQuickExpense = true) }
         viewModelScope.launch {
             val cleanDesc = description.trim()
             val title = cleanDesc.ifEmpty { app.getString(R.string.label_expense_default) }
             val currency = Formatters.defaultCurrency(app)
-            val parsed = ParsedReceipt(
-                merchant = title,
-                dateMillis = dateMillis,
-                totalCents = amountCents,
-                currency = currency,
-                rawText = "",
-                items = mutableListOf(
-                    ParsedReceipt.Item(
-                        name = title,
-                        qty = 1.0,
-                        sumCents = amountCents,
-                        category = category.trim(),
-                    ),
-                ),
-            )
             try {
+                val resolvedCategory = category.trim().ifEmpty {
+                    Analyzers.categorize(app, cleanDesc.ifEmpty { title }, isIncome = false).trim()
+                }
+                val parsed = ParsedReceipt(
+                    merchant = title,
+                    dateMillis = dateMillis,
+                    totalCents = amountCents,
+                    currency = currency,
+                    rawText = "",
+                    items = mutableListOf(
+                        ParsedReceipt.Item(
+                            name = title,
+                            qty = 1.0,
+                            sumCents = amountCents,
+                            category = resolvedCategory,
+                        ),
+                    ),
+                )
                 Repo.saveReceipt(app, parsed, Source.MANUAL, null)
+                val toast = if (resolvedCategory.isNotEmpty()) {
+                    app.getString(R.string.toast_saved_in_category, resolvedCategory)
+                } else {
+                    app.getString(R.string.toast_expense_saved)
+                }
                 _state.update {
                     it.copy(
+                        showAddExpense = false,
+                        savingQuickExpense = false,
                         dataVersion = it.dataVersion + 1L,
-                        toastMessage = app.getString(R.string.toast_expense_saved),
+                        toastMessage = toast,
                     )
                 }
             } catch (e: CancellationException) {
+                _state.update { it.copy(savingQuickExpense = false) }
                 throw e
             } catch (t: Throwable) {
                 val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
-                _state.update { it.copy(toastMessage = app.getString(R.string.error_save_receipt, reason)) }
+                _state.update {
+                    it.copy(
+                        savingQuickExpense = false,
+                        toastMessage = app.getString(R.string.error_save_receipt, reason),
+                    )
+                }
             }
         }
     }
+
+    private fun defaultIncomeCategories(): List<String> = listOf(
+        app.getString(R.string.income_cat_salary),
+        app.getString(R.string.income_cat_side),
+        app.getString(R.string.income_cat_transfers),
+        app.getString(R.string.income_cat_cashback),
+    )
 
     fun openManualReceipt() {
         openDraftInEditor(ParsedReceipt(), Source.MANUAL, null)
