@@ -53,7 +53,6 @@
     <string name="recognizing_receipt">Распознаю чек…</string>
     <string name="error_recognize_title">Ошибка распознавания</string>
     <string name="error_recognize_body">Не удалось распознать чек: %1$s</string>
-    <string name="error_no_camera">Камера недоступна на этом устройстве</string>
     <string name="error_clipboard_no_image">В буфере обмена нет изображения</string>
     <string name="error_open_file">Не удалось открыть файл</string>
 
@@ -74,8 +73,14 @@
     <string name="action_continue">Продолжить</string>
     <string name="action_discard">Удалить</string>
     <string name="action_copy">Копировать</string>
+    <string name="action_dismiss">Скрыть</string>
     <string name="toast_copied">Скопировано</string>
     <string name="section_raw_text">Распознанный текст</string>
+    <string name="banner_income_title">Это поступление</string>
+    <string name="banner_income_subtitle">Входящий перевод — можно сохранить сразу в доходы</string>
+    <string name="action_save_as_income">Сохранить как доход</string>
+    <string name="action_mark_as_expense">Это расход</string>
+    <string name="action_mark_as_income">Это поступление</string>
     <string name="dialog_draft_title">Незавершённый чек</string>
     <string name="dialog_draft_body">Приложение закрылось, пока вы проверяли чек. Продолжить с того же места?</string>
     <string name="option_new_category">Новая категория…</string>
@@ -107,6 +112,7 @@
 
     <!-- Analytics screen -->
     <string name="section_spending_by_category">Расходы по категориям</string>
+    <string name="section_daily_spending">Расходы по дням</string>
     <string name="section_incomes">Доходы за месяц</string>
     <string name="donut_center_spent">Расходы</string>
     <string name="empty_stats_spending">Нет расходов за этот месяц</string>

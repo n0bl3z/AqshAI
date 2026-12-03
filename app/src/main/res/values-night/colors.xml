@@ -1,43 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Brand Accent: Mint Emerald (8.41:1 contrast with on_brand, 8.82:1 on dark surface) -->
     <color name="brand_primary">#34D399</color>
     <color name="on_brand">#04261B</color>
     <color name="bg_surface_accent_soft">#133329</color>
-    <color name="on_accent_soft">#A7F3D0</color>
-
-    <!-- Neutral Surfaces -->
     <color name="bg_canvas">#0E1312</color>
     <color name="bg_surface">#171E1C</color>
-    <color name="bg_surface_elevated">#212B28</color>
     <color name="outline_subtle">#293531</color>
     <color name="outline_strong">#3E4E48</color>
-
-    <!-- Text -->
-    <color name="text_primary">#F1F5F3</color>
-    <color name="text_secondary">#9BA8A3</color>
-    <color name="nav_inactive">#8C9B95</color>
-
-    <!-- Semantic -->
-    <color name="income_green">#34D399</color>
-    <color name="spent_red">#FF7B7B</color>
-    <color name="bg_danger_soft">#3A191B</color>
-    <color name="danger_text">#FCA5A5</color>
-
-    <color name="warning_bg">#382610</color>
-    <color name="warning_stroke">#F59E0B</color>
-    <color name="warning_text">#FCD34D</color>
-
-    <color name="progress_track">#293430</color>
-    <color name="donut_empty_ring">#293531</color>
-
-    <!-- Bottom Sheet Tile Accents -->
-    <color name="tile_blue_bg">#17253D</color>
-    <color name="tile_blue_fg">#93C5FD</color>
-    <color name="tile_purple_bg">#261C3D</color>
-    <color name="tile_purple_fg">#C4B5FD</color>
-    <color name="tile_amber_bg">#332412</color>
-    <color name="tile_amber_fg">#FCD34D</color>
-    <color name="tile_slate_bg">#222B28</color>
-    <color name="tile_slate_fg">#C7D3CE</color>
 </resources>

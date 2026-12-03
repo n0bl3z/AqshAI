@@ -1,0 +1,225 @@
+package app.receiptai.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.receiptai.R
+import app.receiptai.ai.Analyzers
+import app.receiptai.core.ParsedReceipt
+import app.receiptai.data.AppDatabase
+import app.receiptai.data.Income
+import app.receiptai.data.Source
+import app.receiptai.input.TextExtractor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.YearMonth
+
+data class RecognizeError(
+    val reason: String,
+    val source: String,
+    val fileUri: String?,
+    val rawText: String,
+)
+
+data class AppUiState(
+    val selectedMonth: YearMonth = YearMonth.now(),
+    val dataVersion: Long = 0L,
+    val processingMessage: String? = null,
+    val recognizeError: RecognizeError? = null,
+    val showDraftRestore: Boolean = false,
+    val showAddIncome: Boolean = false,
+    val pendingOpenEditorId: Long? = null,
+    val toastMessage: String? = null,
+)
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app get() = getApplication<Application>()
+
+    private val _state = MutableStateFlow(AppUiState())
+    val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    fun shiftMonth(delta: Long) {
+        _state.update { it.copy(selectedMonth = it.selectedMonth.plusMonths(delta)) }
+    }
+
+    fun bumpDataVersion() {
+        _state.update { it.copy(dataVersion = it.dataVersion + 1L) }
+    }
+
+    fun checkPendingDraft() {
+        if (DraftStore.exists(app)) {
+            _state.update { it.copy(showDraftRestore = true) }
+        }
+    }
+
+    fun restorePendingDraft() {
+        _state.update { it.copy(showDraftRestore = false, pendingOpenEditorId = 0L) }
+    }
+
+    fun discardPendingDraft() {
+        _state.update { it.copy(showDraftRestore = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            ReceiptFiles.deleteOwned(app, DraftStore.load(app)?.fileUri)
+            DraftStore.clear(app)
+        }
+    }
+
+    fun consumeOpenEditorRequest() {
+        _state.update { it.copy(pendingOpenEditorId = null) }
+    }
+
+    fun consumeToast() {
+        _state.update { it.copy(toastMessage = null) }
+    }
+
+    fun showToast(message: String) {
+        _state.update { it.copy(toastMessage = message) }
+    }
+
+    fun openAddIncomeDialog() {
+        _state.update { it.copy(showAddIncome = true) }
+    }
+
+    fun dismissAddIncomeDialog() {
+        _state.update { it.copy(showAddIncome = false) }
+    }
+
+    fun saveIncome(dateMillis: Long, amountCents: Long, note: String) {
+        _state.update { it.copy(showAddIncome = false) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                AppDatabase.get(app).dao().insert(
+                    Income(dateMillis = dateMillis, amountCents = amountCents, note = note.trim()),
+                )
+            }
+            _state.update {
+                it.copy(
+                    dataVersion = it.dataVersion + 1L,
+                    toastMessage = app.getString(R.string.toast_income_saved),
+                )
+            }
+        }
+    }
+
+    fun openManualReceipt() {
+        openDraftInEditor(ParsedReceipt(), Source.MANUAL, null)
+    }
+
+    fun processScannedFile(file: File) {
+        if (file.exists() && file.length() > 0L) {
+            processReceiptUri(Uri.fromFile(file), "image/jpeg", Source.CAMERA, copyToLocal = false)
+        }
+    }
+
+    fun processGalleryUri(uri: Uri) {
+        val mime = app.contentResolver.getType(uri) ?: "image/*"
+        processReceiptUri(uri, mime, Source.GALLERY, copyToLocal = true)
+    }
+
+    fun processDocumentUri(uri: Uri) {
+        val mime = app.contentResolver.getType(uri)
+        processReceiptUri(uri, mime, Source.DOCUMENT, copyToLocal = true)
+    }
+
+    fun processSharedStream(uri: Uri, mime: String?) {
+        processReceiptUri(uri, mime, Source.SHARE, copyToLocal = true)
+    }
+
+    fun processSharedText(text: String, mime: String?) {
+        _state.update { it.copy(processingMessage = app.getString(R.string.recognizing_receipt)) }
+        viewModelScope.launch {
+            var localUri: Uri? = null
+            var extractedText = text
+            try {
+                localUri = ReceiptFiles.saveTextToReceipts(app, text, mime)
+                val extracted = TextExtractor.extract(app, localUri, mime ?: "text/plain")
+                extractedText = extracted.text
+                val categories = withContext(Dispatchers.IO) {
+                    AppDatabase.get(app).dao().categories().map { it.name }
+                }
+                val parsed = Analyzers.analyze(app, extracted.text, null, categories)
+                _state.update { it.copy(processingMessage = null) }
+                openDraftInEditor(parsed, Source.SHARE, localUri.toString())
+            } catch (e: CancellationException) {
+                _state.update { it.copy(processingMessage = null) }
+                throw e
+            } catch (t: Throwable) {
+                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                _state.update {
+                    it.copy(
+                        processingMessage = null,
+                        recognizeError = RecognizeError(reason, Source.SHARE, localUri?.toString(), extractedText),
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissRecognizeError(deleteFile: Boolean) {
+        val err = _state.value.recognizeError
+        _state.update { it.copy(recognizeError = null) }
+        if (deleteFile && err != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                ReceiptFiles.deleteOwned(app, err.fileUri)
+            }
+        }
+    }
+
+    fun openManualFromRecognizeError() {
+        val err = _state.value.recognizeError ?: return
+        _state.update { it.copy(recognizeError = null) }
+        openDraftInEditor(ParsedReceipt(rawText = err.rawText), err.source, err.fileUri)
+    }
+
+    private fun processReceiptUri(uri: Uri, mime: String?, source: String, copyToLocal: Boolean) {
+        _state.update { it.copy(processingMessage = app.getString(R.string.recognizing_receipt)) }
+        viewModelScope.launch {
+            var localUri: Uri? = null
+            var extractedText = ""
+            try {
+                localUri = if (copyToLocal) {
+                    ReceiptFiles.copyToReceipts(app, uri, mime)
+                } else {
+                    uri
+                }
+                val extracted = TextExtractor.extract(app, localUri, mime)
+                extractedText = extracted.text
+                val categories = withContext(Dispatchers.IO) {
+                    AppDatabase.get(app).dao().categories().map { it.name }
+                }
+                val parsed = Analyzers.analyze(app, extracted.text, extracted.jpeg, categories)
+                _state.update { it.copy(processingMessage = null) }
+                openDraftInEditor(parsed, source, localUri.toString())
+            } catch (e: CancellationException) {
+                _state.update { it.copy(processingMessage = null) }
+                throw e
+            } catch (t: Throwable) {
+                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                _state.update {
+                    it.copy(
+                        processingMessage = null,
+                        recognizeError = RecognizeError(reason, source, localUri?.toString(), extractedText),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun openDraftInEditor(parsed: ParsedReceipt, source: String, fileUri: String?) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                DraftStore.save(app, parsed, source, fileUri)
+            }
+            _state.update { it.copy(pendingOpenEditorId = 0L) }
+        }
+    }
+}
