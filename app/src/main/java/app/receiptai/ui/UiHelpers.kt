@@ -1,47 +1,37 @@
 package app.receiptai.ui
 
-import android.animation.ValueAnimator
-import android.app.DatePickerDialog
 import android.content.Context
-import android.content.res.Configuration
-import android.os.Build
-import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
-import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.view.LayoutInflater
-import android.view.View
-import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.graphics.ColorUtils
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
-import androidx.lifecycle.lifecycleScope
 import app.receiptai.R
 import app.receiptai.core.ParsedReceipt
 import app.receiptai.core.Prefs
-import app.receiptai.data.AppDatabase
-import app.receiptai.data.Income
 import app.receiptai.data.Source
-import app.receiptai.databinding.DialogIncomeBinding
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.FileOutputStream
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -57,14 +47,31 @@ object DraftStore {
     fun save(c: Context, r: ParsedReceipt, source: String, fileUri: String?) {
         val items = JSONArray()
         for (i in r.items) {
-            items.put(JSONObject().put("name", i.name).put("qty", i.qty).put("sum", i.sumCents).put("category", i.category))
+            items.put(
+                JSONObject()
+                    .put("name", i.name)
+                    .put("qty", i.qty)
+                    .put("sum", i.sumCents)
+                    .put("category", i.category),
+            )
         }
-        val json = JSONObject().put("merchant", r.merchant).put("date", r.dateMillis).put("total", r.totalCents)
-            .put("currency", r.currency).put("raw", r.rawText).put("warning", r.warning).put("items", items)
-            .put("source", source).put("fileUri", fileUri ?: JSONObject.NULL)
+        val json = JSONObject()
+            .put("merchant", r.merchant)
+            .put("date", r.dateMillis)
+            .put("total", r.totalCents)
+            .put("currency", r.currency)
+            .put("raw", r.rawText)
+            .put("warning", r.warning)
+            .put("isIncome", r.isIncome)
+            .put("items", items)
+            .put("source", source)
+            .put("fileUri", fileUri ?: JSONObject.NULL)
         val tmp = File(c.filesDir, "draft.json.tmp")
         tmp.writeText(json.toString(), Charsets.UTF_8)
-        if (!tmp.renameTo(file(c))) { tmp.copyTo(file(c), overwrite = true); tmp.delete() }
+        if (!tmp.renameTo(file(c))) {
+            tmp.copyTo(file(c), overwrite = true)
+            tmp.delete()
+        }
     }
 
     /** null when there is no draft or it is unreadable (a broken draft must not crash the app). */
@@ -76,8 +83,16 @@ object DraftStore {
             ParsedReceipt.Item(o.optString("name"), o.optDouble("qty", 1.0), o.optLong("sum"), o.optString("category"))
         }
         Draft(
-            ParsedReceipt(j.optString("merchant"), j.optLong("date"), j.optLong("total"), j.optString("currency"),
-                j.optString("raw"), items, j.optString("warning")),
+            ParsedReceipt(
+                merchant = j.optString("merchant"),
+                dateMillis = j.optLong("date"),
+                totalCents = j.optLong("total"),
+                currency = j.optString("currency"),
+                rawText = j.optString("raw"),
+                items = items,
+                warning = j.optString("warning"),
+                isIncome = j.optBoolean("isIncome", false),
+            ),
             j.optString("source", Source.MANUAL),
             if (j.isNull("fileUri")) null else j.optString("fileUri"),
         )
@@ -116,10 +131,34 @@ object ReceiptFiles {
         Uri.fromFile(dest)
     }
 
+    fun isPdfUri(c: Context, uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
+        val uri = uriString.toUri()
+        val pathLower = (uri.lastPathSegment ?: uriString).lowercase(Locale.ROOT)
+        val mime = runCatching { c.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase(Locale.ROOT)
+        return mime == "application/pdf" || pathLower.endsWith(".pdf")
+    }
+
+    fun isImageUri(c: Context, uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
+        val uri = uriString.toUri()
+        val pathLower = (uri.lastPathSegment ?: uriString).lowercase(Locale.ROOT)
+        val mime = runCatching { c.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase(Locale.ROOT)
+        if (mime.startsWith("text/") || pathLower.endsWith(".txt") || pathLower.endsWith(".html") || pathLower.endsWith(".htm")) {
+            return false
+        }
+        if (isPdfUri(c, uriString)) return false
+        return mime.startsWith("image/") ||
+            pathLower.endsWith(".jpg") || pathLower.endsWith(".jpeg") ||
+            pathLower.endsWith(".png") || pathLower.endsWith(".webp") ||
+            uri.scheme == "file"
+    }
+
+    /** Kept for PDF rendering (PdfRenderer) and unmerged CameraActivity compatibility. */
     suspend fun loadPreviewBitmap(c: Context, uriString: String?, maxSide: Int = 1024): Bitmap? =
         withContext(Dispatchers.IO) {
             if (uriString.isNullOrBlank()) return@withContext null
-            val uri = Uri.parse(uriString)
+            val uri = uriString.toUri()
             val pathLower = (uri.lastPathSegment ?: uriString).lowercase(Locale.ROOT)
             val mime = runCatching { c.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase(Locale.ROOT)
             if (mime.startsWith("text/") || pathLower.endsWith(".txt") || pathLower.endsWith(".html") || pathLower.endsWith(".htm")) {
@@ -178,7 +217,7 @@ object ReceiptFiles {
                         val scale = minOf(2f, maxSide.toFloat() / maxOf(page.width, page.height).coerceAtLeast(1).toFloat())
                         val w = (page.width * scale).toInt().coerceAtLeast(1)
                         val h = (page.height * scale).toInt().coerceAtLeast(1)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        val bmp = createBitmap(w, h)
                         Canvas(bmp).drawColor(Color.WHITE)
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         bmp
@@ -217,7 +256,13 @@ object ReceiptFiles {
     }
 }
 
+/** Modern java.time + DecimalFormat formatting helpers (no Calendar / SimpleDateFormat). */
 object Formatters {
+    private val RU_LOCALE: Locale = Locale.forLanguageTag("ru")
+    private val DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy", RU_LOCALE)
+    private val SHORT_DATE_FMT = DateTimeFormatter.ofPattern("d MMM", RU_LOCALE)
+    private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", RU_LOCALE)
+
     private val MONTHS_RU = arrayOf(
         "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
         "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
@@ -239,93 +284,48 @@ object Formatters {
     )
 
     fun pickColorForName(name: String): Int {
+        if (name.equals("Переводы", ignoreCase = true)) return 0xFF00897B.toInt()
         val idx = abs(name.lowercase(Locale.ROOT).hashCode()) % CATEGORY_COLORS.size
         return CATEGORY_COLORS[idx]
     }
 
-    fun monthTitle(year: Int, month0: Int): String {
-        val m = month0.coerceIn(0, 11)
-        return "${MONTHS_RU[m]} $year"
+    fun monthTitle(ym: YearMonth): String = "${MONTHS_RU[ym.monthValue - 1]} ${ym.year}"
+
+    fun monthRange(ym: YearMonth, zone: ZoneId = ZoneId.systemDefault()): Pair<Long, Long> {
+        val from = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return from to to
     }
 
-    fun monthRange(year: Int, month0: Int): Pair<Long, Long> {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month0)
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val from = cal.timeInMillis
-        cal.add(Calendar.MONTH, 1)
-        return from to cal.timeInMillis
-    }
-
-    fun formatDate(millis: Long): String {
-        val ts = if (millis > 0L) millis else System.currentTimeMillis()
-        return SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(ts))
-    }
-
-    fun formatShortDate(millis: Long): String {
-        val ts = if (millis > 0L) millis else System.currentTimeMillis()
-        return SimpleDateFormat("d MMM", Locale("ru")).format(Date(ts)).trimEnd('.')
-    }
-
-    fun formatTime(millis: Long): String {
-        val ts = if (millis > 0L) millis else System.currentTimeMillis()
-        return SimpleDateFormat("HH:mm", Locale("ru")).format(Date(ts))
-    }
-
-    fun merchantInitial(merchant: String): String {
-        val ch = merchant.trim().firstOrNull { it.isLetterOrDigit() } ?: '?'
-        return ch.uppercaseChar().toString()
-    }
-
-    fun softTint(color: Int, alpha: Int = 34): Int = ColorUtils.setAlphaComponent(color, alpha)
-
-    /** Ensures category text/initials maintain readable contrast on both light and dark cards. */
-    fun readableCategoryTextColor(c: Context, color: Int): Int {
-        val isNight = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val lum = ColorUtils.calculateLuminance(color)
-        return when {
-            isNight && lum < 0.25 -> ColorUtils.blendARGB(color, Color.WHITE, 0.45f)
-            !isNight && lum > 0.45 -> ColorUtils.blendARGB(color, Color.BLACK, 0.35f)
-            else -> color
-        }
-    }
-
-    fun tintRoundedBg(view: View, color: Int, radiusDp: Float) {
-        val radiusPx = radiusDp * view.resources.displayMetrics.density
-        view.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx
-            setColor(color)
-        }
-    }
-
-    fun areAnimationsEnabled(c: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ValueAnimator.areAnimatorsEnabled()
+    fun defaultDateInMonth(ym: YearMonth, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val nowYm = YearMonth.now(zone)
+        return if (ym == nowYm) {
+            System.currentTimeMillis()
         } else {
-            runCatching {
-                Settings.Global.getFloat(c.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-            }.getOrDefault(true)
+            ym.atDay(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         }
-
-    fun animateSubtleTextChange(view: View) {
-        if (!areAnimationsEnabled(view.context)) return
-        view.animate().cancel()
-        view.alpha = 0.35f
-        view.translationY = 4f * view.resources.displayMetrics.density
-        view.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(180L)
-            .start()
     }
+
+    fun dayOfMonth(millis: Long, zone: ZoneId = ZoneId.systemDefault()): Int =
+        Instant.ofEpochMilli(millis).atZone(zone).dayOfMonth
+
+    fun formatDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val ts = if (millis > 0L) millis else System.currentTimeMillis()
+        return Instant.ofEpochMilli(ts).atZone(zone).toLocalDate().format(DATE_FMT)
+    }
+
+    fun formatShortDate(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val ts = if (millis > 0L) millis else System.currentTimeMillis()
+        return Instant.ofEpochMilli(ts).atZone(zone).toLocalDate().format(SHORT_DATE_FMT).trimEnd('.')
+    }
+
+    fun formatTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val ts = if (millis > 0L) millis else System.currentTimeMillis()
+        return Instant.ofEpochMilli(ts).atZone(zone).toLocalTime().format(TIME_FMT)
+    }
+
+    fun localDateFromMillis(millis: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+        Instant.ofEpochMilli(if (millis > 0L) millis else System.currentTimeMillis()).atZone(zone).toLocalDate()
 
     fun defaultCurrency(c: Context): String {
         val v = Prefs.get(c).getString(Prefs.CURRENCY, Prefs.DEF_CURRENCY).orEmpty().trim()
@@ -333,7 +333,7 @@ object Formatters {
     }
 
     fun formatMoney(cents: Long, currency: String): String {
-        val symbols = DecimalFormatSymbols(Locale("ru")).apply {
+        val symbols = DecimalFormatSymbols(RU_LOCALE).apply {
             groupingSeparator = ' '
             decimalSeparator = ','
         }
@@ -341,6 +341,18 @@ object Formatters {
         val num = DecimalFormat(pattern, symbols).format(cents / 100.0)
         val cur = currency.trim()
         return if (cur.isEmpty()) num else "$num $cur"
+    }
+
+    fun formatCompactMoney(amount: Double): String {
+        val symbols = DecimalFormatSymbols(RU_LOCALE).apply {
+            groupingSeparator = ' '
+            decimalSeparator = ','
+        }
+        return when {
+            abs(amount) >= 1_000_000 -> DecimalFormat("#,##0.#", symbols).format(amount / 1_000_000) + "M"
+            abs(amount) >= 1_000 -> DecimalFormat("#,##0.#", symbols).format(amount / 1_000) + "k"
+            else -> DecimalFormat("#,##0", symbols).format(amount)
+        }
     }
 
     fun formatCentsForInput(cents: Long, emptyIfZero: Boolean = false): String {
@@ -368,62 +380,21 @@ object Formatters {
         return if (abs(qty - rounded) < 1e-6) rounded.toString() else String.format(Locale.US, "%.2f", qty)
     }
 
-    fun tintDot(view: View, color: Int) {
-        val bg = view.background?.mutate()
-        if (bg is GradientDrawable) {
-            bg.setColor(color)
-            view.background = bg
-        } else {
-            view.setBackgroundColor(color)
+    fun merchantInitial(merchant: String): String {
+        val ch = merchant.trim().firstOrNull { it.isLetterOrDigit() } ?: '?'
+        return ch.uppercaseChar().toString()
+    }
+
+    fun readableCategoryColor(colorInt: Int, darkTheme: Boolean): ComposeColor {
+        val base = ComposeColor(colorInt)
+        val lum = base.luminance()
+        return when {
+            darkTheme && lum < 0.25f -> lerp(base, ComposeColor.White, 0.45f)
+            !darkTheme && lum > 0.45f -> lerp(base, ComposeColor.Black, 0.35f)
+            else -> base
         }
     }
 
-    fun showAddIncomeDialog(activity: AppCompatActivity, defaultDateMillis: Long, onSaved: () -> Unit) {
-        val b = DialogIncomeBinding.inflate(LayoutInflater.from(activity))
-        var selectedDate = defaultDateMillis
-        b.btnIncomeDate.text = formatDate(selectedDate)
-        b.btnIncomeDate.setOnClickListener {
-            val cal = Calendar.getInstance().apply { timeInMillis = selectedDate }
-            DatePickerDialog(
-                activity,
-                { _, y, m, d ->
-                    cal.set(y, m, d)
-                    selectedDate = cal.timeInMillis
-                    b.btnIncomeDate.text = formatDate(selectedDate)
-                },
-                cal.get(Calendar.YEAR),
-                cal.get(Calendar.MONTH),
-                cal.get(Calendar.DAY_OF_MONTH),
-            ).show()
-        }
-
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.dialog_income_title)
-            .setView(b.root)
-            .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.action_save, null)
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val cents = parseCents(b.inputIncomeAmount.text?.toString())
-                if (cents <= 0L) {
-                    b.inputIncomeAmount.error = activity.getString(R.string.error_amount_positive)
-                    return@setOnClickListener
-                }
-                val note = b.inputIncomeNote.text?.toString().orEmpty().trim()
-                activity.lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        AppDatabase.get(activity).dao().insert(
-                            Income(dateMillis = selectedDate, amountCents = cents, note = note)
-                        )
-                    }
-                    Toast.makeText(activity, R.string.toast_income_saved, Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                    onSaved()
-                }
-            }
-        }
-        dialog.show()
-    }
+    fun isTransferCategory(name: String?): Boolean =
+        name?.trim().equals("Переводы", ignoreCase = true)
 }
