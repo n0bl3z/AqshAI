@@ -218,7 +218,8 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
             pendingName = null
             continue
         }
-        if (isService(line) || date != null) {
+        // After the fiscal total only payment / tax / address lines follow (БЕЗНАЛИЧНЫМИ, НДС, ФП).
+        if (isService(line) || date != null || fiscalTotal != null) {
             pendingName = null
             continue
         }
@@ -235,6 +236,11 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
         }
     }
     result.dateMillis = qrDate ?: result.dateMillis
+    // Misread "ИТОГ К ОПЛАТЕ" / "БЕЗНАЛИЧНЫМИ" rows repeat the total: two or more such "items" are not goods.
+    val printedTotal = qrTotal ?: fiscalTotal ?: slip
+    if (printedTotal != null && result.items.count { it.sumCents == printedTotal } >= 2 &&
+        result.itemsSum() > printedTotal
+    ) result.items.removeAll { it.sumCents == printedTotal }
     val itemsSum = result.itemsSum()
     // One misread digit in the total (0 -> 9) is likelier than every item line being wrong.
     val total = fiscalTotal?.takeUnless { result.items.size >= 2 && oneDigitOff(it, itemsSum) }
@@ -244,9 +250,11 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
             "Итог чека не найден, сумма посчитана по позициям. Проверьте её."
         result.items.isNotEmpty() && abs(itemsSum - result.totalCents) * 100 > result.totalCents ->
             "Позиции не сходятся с итогом: часть строк распознана неуверенно. Проверьте позиции."
+        result.items.isEmpty() ->
+            "Товары не распознаны, сохранён только итог. Проверьте сумму или добавьте товары вручную."
         else -> ""
     }.let { if (it.isEmpty()) it else "$it Для плохих фото включите ИИ через API в настройках." }
-    if (result.items.isEmpty() && (qrTotal != null || fiscalTotal != null)) {
+    if (result.items.isEmpty() && result.totalCents > 0) {
         result.items.add(ParsedReceipt.Item(result.merchant.ifBlank { "Покупка" }, sumCents = result.totalCents))
     }
     return result
@@ -282,6 +290,8 @@ private fun parseItem(line: String, pendingName: String?): ParsedReceipt.Item? {
     val name = named?.groupValues?.get(1) ?: pendingName ?: return null
     if (!hasLetter.containsMatchIn(name) || ocrNumber(name) != null) return null
     val amount = named?.groupValues?.get(2) ?: amountOnly.matchEntire(line)?.groupValues?.get(1) ?: return null
+    // 9+ digits without a decimal mark is an id (card mask, RRN, terminal), not a price.
+    if (amount.count(Char::isDigit) >= 9 && amount.none { it == '.' || it == ',' }) return null
     val cents = ocrNumber(amount)?.toCents() ?: return null
     return ParsedReceipt.Item(name, sumCents = cents)
 }

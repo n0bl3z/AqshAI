@@ -166,4 +166,13 @@ class ReviewTest {
         assertEquals(122000L, r.totalCents)
         assertEquals("", r.warning)
     }
+
+    @Test
+    fun unreadableItemsKeepTotalAndWarn() {
+        // Tesseract (fast rus+eng) on the 250x500 DNS web photo after Android's bilinear 4x upscale: item lines are noise.
+        val r = parseLocalReceipt(javaClass.classLoader!!.getResource("dns_web_photo_bilinear_ocr.txt").readText())
+        assertEquals(419900L, r.totalCents)
+        assertEquals(listOf(419900L), r.items.map { it.sumCents })
+        assertTrue(r.warning.startsWith("Товары не распознаны"))
+    }
 }
