@@ -82,24 +82,34 @@ internal fun requestApiReceipt(
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
     } else text
     val response = requestJson(prefs, system, content) ?: return null
-    return mapApiReceipt(response, rawText, categorize) ?: throw IOException("модель вернула чек в неверном формате")
+    return mapApiReceipt(response, rawText, categorize) ?: throw ApiFailure("модель вернула чек в неверном формате")
 }
 
 /** null only when API mode is off; any API failure throws with a short Russian reason. */
 internal fun requestJson(prefs: SharedPreferences, system: String, content: Any): JSONObject? {
+    val answer = requestCompletion(prefs, JSONArray().put(apiMessage("system", system))
+        .put(apiMessage("user", content)), json = true) ?: return null
+    // Local models often ignore response_format and wrap the JSON in fences or prose.
+    val start = answer.indexOf('{')
+    val end = answer.lastIndexOf('}')
+    if (start < 0 || end < start) throw ApiFailure("модель ответила не JSON")
+    return JSONObject(answer.substring(start, end + 1))
+}
+
+internal fun apiMessage(role: String, content: Any): JSONObject =
+    JSONObject().put("role", role).put("content", content)
+
+internal fun requestCompletion(prefs: SharedPreferences, messages: JSONArray, json: Boolean = false): String? {
     if (prefs.getString(Prefs.AI_MODE, Prefs.MODE_LOCAL) != Prefs.MODE_API) return null
     val key = prefs.getString(Prefs.API_KEY, "").orEmpty().trim() // empty is valid: Ollama/LM Studio need no key
     val url = prefs.getString(Prefs.API_URL, Prefs.DEF_API_URL).orEmpty().trim().trimEnd('/')
     val model = prefs.getString(Prefs.API_MODEL, Prefs.DEF_API_MODEL).orEmpty().trim()
-    if (model.isEmpty()) throw IOException("не указана модель")
-    val request = JSONObject().put("model", model)
-        .put("response_format", JSONObject().put("type", "json_object"))
-        .put("messages", JSONArray()
-            .put(JSONObject().put("role", "system").put("content", system))
-            .put(JSONObject().put("role", "user").put("content", content)))
+    if (model.isEmpty()) throw ApiFailure("не указана модель")
+    val request = JSONObject().put("model", model).put("messages", messages)
+    if (json) request.put("response_format", JSONObject().put("type", "json_object"))
 
     val endpoint = try { URL("$url/chat/completions") } catch (_: Exception) { null }
-    if (endpoint == null || endpoint.protocol !in listOf("http", "https")) throw IOException("неверный адрес API")
+    if (endpoint == null || endpoint.protocol !in listOf("http", "https")) throw ApiFailure("неверный адрес API")
     val connection = endpoint.openConnection() as HttpURLConnection
     try {
         connection.requestMethod = "POST"
@@ -113,31 +123,31 @@ internal fun requestJson(prefs: SharedPreferences, system: String, content: Any)
         connection.setFixedLengthStreamingMode(bytes.size)
         connection.outputStream.use { it.write(bytes) }
         val code = connection.responseCode
-        if (code !in 200..299) throw IOException(
-            when (code) {
-                401, 403 -> "неверный API-ключ ($code)"
-                404 -> "адрес или модель не найдены (404)"
-                429 -> "превышен лимит запросов (429)"
-                else -> "ошибка сервера $code"
-            }
-        )
+        if (code !in 200..299) throw apiStatusError(code)
         val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val answer = JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-            ?.text("content") ?: throw IOException("пустой ответ модели")
-        // Local models often ignore response_format and wrap the JSON in ``` fences or prose.
-        val start = answer.indexOf('{')
-        val end = answer.lastIndexOf('}')
-        if (start < 0 || end < start) throw IOException("модель ответила не JSON")
-        return JSONObject(answer.substring(start, end + 1))
+        return JSONObject(response).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+            ?.text("content") ?: throw ApiFailure("пустой ответ модели")
     } finally {
         connection.disconnect()
     }
 }
+
+private class ApiFailure(message: String) : IOException(message)
+
+internal fun apiStatusError(code: Int): IOException = ApiFailure(
+    when (code) {
+        401, 403 -> "неверный API-ключ ($code)"
+        404 -> "адрес или модель не найдены (404)"
+        429 -> "превышен лимит запросов (429)"
+        else -> "ошибка сервера $code"
+    }
+)
 
 /** Short Russian reason for an API failure, safe to show (never contains the key). */
 internal fun apiErrorText(e: Exception): String = when (e) {
     is SocketTimeoutException -> "сервер не ответил вовремя"
     is UnknownHostException, is ConnectException -> "нет связи с сервером"
     is JSONException -> "непонятный ответ модели"
-    else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+    is ApiFailure -> e.message.orEmpty()
+    else -> "ошибка связи с API"
 }

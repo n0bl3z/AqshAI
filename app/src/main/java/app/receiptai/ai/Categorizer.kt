@@ -46,6 +46,10 @@ private val stopWords = setOf(
 internal fun words(name: String): List<String> = tokenPattern.findAll(name.lowercase(Locale.ROOT).replace('ё', 'е'))
     .map { it.value }.filter { it !in stopWords }.distinct().take(32).toList()
 
+internal fun keywordCategory(tokens: List<String>): String? = keywordStems.mapValues { (_, stems) ->
+    tokens.sumOf { token -> stems.filter(token::startsWith).maxOfOrNull(String::length) ?: 0 }
+}.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key
+
 internal data class TokenEvidence(val category: String, val token: String, val count: Long, val correction: Boolean = false)
 
 internal class Categorizer(evidence: List<TokenEvidence> = emptyList()) {
@@ -57,10 +61,7 @@ internal class Categorizer(evidence: List<TokenEvidence> = emptyList()) {
         corrections.classify(tokens)?.let { return it }
 
         // Seed keywords beat evidence from saved receipts: those were mostly guessed by this same model.
-        val seed = keywordStems.mapValues { (_, stems) ->
-            tokens.sumOf { token -> stems.filter(token::startsWith).maxOfOrNull(String::length) ?: 0 }
-        }.maxByOrNull { it.value }
-        if (seed != null && seed.value > 0) return seed.key
+        keywordCategory(tokens)?.let { return it }
         saved.classify(tokens)?.let { return it }
 
         val merchantWords = " " + words(merchant).joinToString(" ") + " "
