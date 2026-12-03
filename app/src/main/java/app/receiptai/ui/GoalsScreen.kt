@@ -189,7 +189,8 @@ internal fun goalMonthlyNeededCents(goal: Goal, today: LocalDate = LocalDate.now
     val days = ChronoUnit.DAYS.between(today, deadline)
     if (days <= 0L) return null
     val months = (days / 30.4375).coerceAtLeast(1.0)
-    return (remaining / months).roundToLong()
+    // Whole currency units, rounded up so following the advice still reaches the target.
+    return kotlin.math.ceil(remaining / months / 100.0).toLong() * 100L
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -230,7 +231,8 @@ fun GoalsScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.title_goals),
-                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {

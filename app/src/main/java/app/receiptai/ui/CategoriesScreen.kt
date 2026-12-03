@@ -214,7 +214,8 @@ fun CategoriesScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.title_categories),
-                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {

@@ -305,7 +305,8 @@ fun RecurringScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.title_recurring),
-                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {

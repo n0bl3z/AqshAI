@@ -73,6 +73,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -186,7 +187,8 @@ fun ProfileScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.title_profile),
-                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 scrollBehavior = scrollBehavior,

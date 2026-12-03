@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +50,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -124,6 +126,8 @@ data class HomeUiState(
     val upcomingRecurring: List<Recurring> = emptyList(),
     val goals: List<Goal> = emptyList(),
     val insights: String = "",
+    /** False until the first load finishes: avoids flashing "0 ₸" and the empty state on start. */
+    val loaded: Boolean = false,
 )
 
 private data class HomeLoaded(
@@ -210,6 +214,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     budgets = loaded.budgets,
                     upcomingRecurring = loaded.upcomingRecurring,
                     goals = loaded.goals,
+                    loaded = true,
                 )
             }
         }
@@ -285,6 +290,17 @@ fun HomeScreen(
             )
         },
     ) { innerPadding ->
+        if (!state.loaded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                LoadingIndicator()
+            }
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -527,12 +543,13 @@ private fun BalanceHeroCard(
                 Surface(
                     onClick = onOpenAccounts,
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.heightIn(min = 40.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         Text(
                             text = "${stringResource(R.string.section_accounts)} · ${accountsCount.coerceAtLeast(1)}",
@@ -556,10 +573,11 @@ private fun BalanceHeroCard(
                 MoneyText(
                     cents = balance,
                     currency = cur,
-                    style = MaterialTheme.typography.displayLarge,
-                    color = if (balance < 0L) extras.expense else MaterialTheme.colorScheme.onPrimaryContainer,
-                    minFontSize = 26.sp,
-                    currencyScale = 0.42f,
+                    // The one hero moment of the app: as big as the width allows, autoSize steps it down.
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 76.sp, lineHeight = 80.sp),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    minFontSize = 28.sp,
+                    currencyScale = 0.36f,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -573,7 +591,7 @@ private fun BalanceHeroCard(
                     amountCents = incomeCents,
                     currency = currency,
                     dotColor = extras.income,
-                    amountColor = extras.income,
+                    amountColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
@@ -581,7 +599,7 @@ private fun BalanceHeroCard(
                     amountCents = spentCents,
                     currency = currency,
                     dotColor = extras.expense,
-                    amountColor = MaterialTheme.colorScheme.onSurface,
+                    amountColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -701,36 +719,31 @@ private fun MetricTile(
     amountColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = modifier,
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
-                Spacer(Modifier.width(6.dp))
-                EyebrowText(
-                    text = label,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            MoneyText(
-                cents = amountCents,
-                currency = currency,
-                style = MaterialTheme.typography.titleLarge,
+    // Implicit grouping inside the hero: no nested container, just a marker, an eyebrow and the amount.
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            Spacer(Modifier.width(8.dp))
+            EyebrowText(
+                text = label,
                 color = amountColor,
-                minFontSize = 13.sp,
-                currencyScale = 0.56f,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
+        Spacer(Modifier.height(4.dp))
+        MoneyText(
+            cents = amountCents,
+            currency = currency,
+            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+            color = amountColor,
+            minFontSize = 13.sp,
+            currencyScale = 0.56f,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -935,10 +948,12 @@ private fun ForecastCard(
     val daysPassed = today.dayOfMonth.coerceAtLeast(1)
     val daysInMonth = month.lengthOfMonth().coerceAtLeast(1)
     val daysLeft = (daysInMonth - today.dayOfMonth + 1).coerceAtLeast(1)
-    val avgPerDayCents = spentCents / daysPassed
-    val forecastCents = (spentCents.toDouble() / daysPassed * daysInMonth).roundToLong()
+    // Estimates are shown in whole currency units: kopecks on a forecast are false precision.
+    fun wholeUnits(cents: Double): Long = (cents / 100.0).roundToLong() * 100L
+    val avgPerDayCents = wholeUnits(spentCents.toDouble() / daysPassed)
+    val forecastCents = wholeUnits(spentCents.toDouble() / daysPassed * daysInMonth)
     val safePerDayCents = if (incomeCents > 0L) {
-        ((incomeCents - spentCents).coerceAtLeast(0L) / daysLeft)
+        wholeUnits((incomeCents - spentCents).coerceAtLeast(0L).toDouble() / daysLeft)
     } else null
     val extras = ReceiptTheme.extraColors
 

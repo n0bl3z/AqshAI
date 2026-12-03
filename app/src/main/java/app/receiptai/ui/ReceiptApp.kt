@@ -728,7 +728,8 @@ private fun MorphingCenterFab(
             shape = morphShape,
             color = containerColor,
             contentColor = contentColor,
-            shadowElevation = 8.dp,
+            // No shadow: a concave morphing outline makes Skia tessellate a concave spot shadow
+            // on the CPU every frame (froze the RenderThread / caused the "stuck" back swipe).
             modifier = Modifier
                 .size(64.dp)
                 .semantics {

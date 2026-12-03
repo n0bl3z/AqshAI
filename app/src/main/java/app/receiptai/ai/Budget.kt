@@ -3,6 +3,9 @@ package app.receiptai.ai
 import app.receiptai.data.CategorySum
 import app.receiptai.data.MerchantSum
 import java.math.BigDecimal
+import java.util.Locale
+import java.text.DecimalFormatSymbols
+import java.text.DecimalFormat
 import java.math.BigInteger
 import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonObject
@@ -96,6 +99,10 @@ internal data class PeriodReport(
     ) { "${it.merchant} (${formatMoney(it.sumCents)})" }
 }
 
-private fun money(cents: Long): String = BigDecimal.valueOf(cents, 2).toPlainString().replace('.', ',')
+/** "4 389" / "4 389,50": grouped with a narrow no-break space, kopecks only when present. */
+private fun money(cents: Long): String {
+    val symbols = DecimalFormatSymbols(Locale.ROOT).apply { groupingSeparator = '\u202F'; decimalSeparator = ',' }
+    return DecimalFormat(if (cents % 100 == 0L) "#,##0" else "#,##0.00", symbols).format(BigDecimal.valueOf(cents, 2))
+}
 
 private fun percent(fraction: Double): String = "${(100 * fraction).roundToLong()}%"

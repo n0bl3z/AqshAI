@@ -79,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
@@ -95,6 +96,9 @@ import app.receiptai.data.IncomeSum
 import app.receiptai.data.MerchantSum
 import app.receiptai.ui.theme.ReceiptTheme
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.Zoom
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
+import com.patrykandpatrick.vico.compose.cartesian.rememberVicoZoomState
 import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
 import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
@@ -474,7 +478,8 @@ fun AnalyticsScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.nav_analytics),
-                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 actions = {
@@ -798,10 +803,15 @@ private fun AnalyticsHeroCard(
                     val chipBg = if (isIncrease) cs.errorContainer else cs.tertiaryContainer
                     val chipFg = if (isIncrease) cs.onErrorContainer else cs.onTertiaryContainer
                     val arrow = if (isIncrease) "▲" else "▼"
+                    val deltaDesc = stringResource(
+                        if (isIncrease) R.string.cd_delta_more else R.string.cd_delta_less,
+                        abs(deltaPct),
+                    )
                     Surface(
                         shape = CircleShape,
                         color = chipBg,
                         contentColor = chipFg,
+                        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = deltaDesc },
                     ) {
                         Text(
                             text = "$arrow ${abs(deltaPct)}%",
@@ -822,10 +832,10 @@ private fun AnalyticsHeroCard(
                 MoneyText(
                     cents = spent,
                     currency = cur,
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 76.sp, lineHeight = 80.sp),
                     color = cs.onPrimaryContainer,
-                    minFontSize = 26.sp,
-                    currencyScale = 0.42f,
+                    minFontSize = 28.sp,
+                    currencyScale = 0.36f,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1327,7 +1337,7 @@ private fun DailySpendingCard(
             ) {
                 CartesianChartHost(
                     chart = rememberCartesianChart(
-                        rememberColumnCartesianLayer(columnProvider = columnProvider),
+                        rememberColumnCartesianLayer(columnProvider = columnProvider, columnCollectionSpacing = 3.dp),
                         startAxis = VerticalAxis.rememberStart(
                             line = null,
                             tick = null,
@@ -1341,9 +1351,15 @@ private fun DailySpendingCard(
                             valueFormatter = CartesianValueFormatter { _, v, _ ->
                                 if (isMonthly) v.toInt().toString() else shortMonthRu(v.toInt())
                             },
+                            itemPlacer = remember(isMonthly) {
+                                HorizontalAxis.ItemPlacer.aligned(spacing = { if (isMonthly) 5 else 1 })
+                            },
                         ),
                     ),
                     modelProducer = producer,
+                    // Whole period at once: no horizontal scrolling inside a vertically scrolling screen.
+                    scrollState = rememberVicoScrollState(scrollEnabled = false),
+                    zoomState = rememberVicoZoomState(zoomEnabled = false, initialZoom = Zoom.Content),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(184.dp),

@@ -113,7 +113,8 @@ fun ReceiptsScreen(dataVersion: Long, onOpenReceipt: (Long) -> Unit, onBack: () 
                 title = {
                     Text(
                         text = "Все чеки",
-                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {

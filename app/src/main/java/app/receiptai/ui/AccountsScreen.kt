@@ -288,7 +288,8 @@ fun AccountsScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.title_accounts),
-                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
@@ -583,7 +584,6 @@ fun CardfolioAccountCard(
     val fg = onVividColor(bg)
     val typeLabel = accountTypeLabel(acc.type)
     val badgeShape = expressiveAccountBadgeShape(acc.id, acc.isDefault)
-    val watermark = (acc.bank.ifBlank { acc.name }).uppercase(Locale.ROOT)
 
     ElevatedCard(
         onClick = onEdit,
@@ -600,24 +600,6 @@ fun CardfolioAccountCard(
                 .fillMaxWidth()
                 .padding(20.dp),
         ) {
-            // Single-line faded watermark clipped cleanly at bottom-end so it never wraps or collides
-            if (watermark.isNotBlank()) {
-                Text(
-                    text = watermark,
-                    fontFamily = ReceiptTheme.voices.headlineLarge,
-                    fontWeight = FontWeight(800),
-                    fontSize = 44.sp,
-                    letterSpacing = (-1.5).sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    color = fg.copy(alpha = 0.09f),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 8.dp, y = 6.dp),
-                )
-            }
-
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

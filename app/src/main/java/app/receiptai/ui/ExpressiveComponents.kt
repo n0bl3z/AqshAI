@@ -57,7 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import app.receiptai.R
@@ -65,7 +67,6 @@ import app.receiptai.core.Prefs
 import app.receiptai.data.AccountBalance
 import app.receiptai.ui.theme.ReceiptTheme
 import kotlinx.coroutines.delay
-import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -162,7 +163,8 @@ fun MoneyText(
         Formatters.splitMoneyParts(cents, currency, showPlus = showPlus)
     }
     val baseSize = if (style.fontSize != TextUnit.Unspecified) style.fontSize else 24.sp
-    val suffixSize = (baseSize.value * currencyScale).coerceAtLeast(11f).sp
+    // em, not sp: the suffix keeps its ratio when autoSize steps the number down.
+    val suffixSize = currencyScale.em
     val effectiveMin = if (minFontSize.value < baseSize.value) minFontSize else (baseSize.value * 0.65f).coerceAtLeast(10f).sp
 
     val annotated = remember(numberStr, symbolStr, suffixSize, currencyFont, color) {
@@ -211,7 +213,7 @@ fun EyebrowText(
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Text(
-        text = text.uppercase(Locale.getDefault()),
+        text = text.uppercase(LocalConfiguration.current.locales[0]),
         style = MaterialTheme.typography.labelSmall,
         color = color,
         maxLines = 1,

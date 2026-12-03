@@ -354,4 +354,6 @@
     <string name="section_general">Общие</string>
     <string name="hint_default_currency">Валюта по умолчанию (KZT, RUB, USD…)</string>
     <string name="toast_settings_saved">Настройки сохранены</string>
+    <string name="cd_delta_more">На %1$d%% больше, чем в прошлом периоде</string>
+    <string name="cd_delta_less">На %1$d%% меньше, чем в прошлом периоде</string>
 </resources>

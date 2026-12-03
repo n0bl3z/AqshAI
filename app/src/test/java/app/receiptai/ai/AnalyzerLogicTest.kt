@@ -100,10 +100,10 @@ class AnalyzerLogicTest {
         )
         val lines = report.localInsights().lines()
         assertEquals(5, lines.size)
-        assertTrue(lines[0].contains("Продукты (+20,00)"))
+        assertTrue(lines[0].contains("Продукты (+20)"))
         assertTrue(lines[1].contains("60%"))
         assertTrue(lines[2].contains("100%"))
         assertTrue(lines[3].contains("Magnum"))
-        assertTrue(lines[4].contains("10,00"))
+        assertTrue(lines[4].contains("на 10."))
     }
 }
