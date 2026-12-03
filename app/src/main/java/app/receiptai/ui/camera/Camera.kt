@@ -28,6 +28,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -87,7 +88,7 @@ class CameraActivity : AppCompatActivity() {
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         requestPending = false
         if (granted) startCamera()
-        else if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) showRationale()
+        else if (ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.CAMERA)) showRationale()
         else showSettings()
     }
     private val settings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -167,7 +168,7 @@ class CameraActivity : AppCompatActivity() {
         when {
             !hasCamera -> noCamera()
             hasPermission() -> startCamera()
-            shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) -> showRationale()
+            ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.CAMERA) -> showRationale()
             else -> launchPermission()
         }
     }
