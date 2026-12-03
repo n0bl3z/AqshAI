@@ -12,6 +12,7 @@ import android.util.Size
 import android.view.MotionEvent
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -424,7 +425,8 @@ class CameraActivity : ComponentActivity() {
             }
         }
         Box(Modifier.fillMaxSize()) {
-            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+            // Retake re-enters composition with the same PreviewView; it must leave its old holder first.
+            AndroidView(factory = { (previewView.parent as? ViewGroup)?.removeView(previewView); previewView }, modifier = Modifier.fillMaxSize())
             ReceiptFrame(point)
             Row(
                 Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp, vertical = 12.dp),

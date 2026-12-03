@@ -36,7 +36,6 @@ android {
 
     buildFeatures {
         compose true
-        viewBinding true // shortcut: only until the Compose rewrite removes the XML screens, then drop it
     }
 
     // traineddata must stay uncompressed so Tesseract can copy it fast
@@ -59,9 +58,6 @@ dependencies {
     implementation 'io.coil-kt.coil3:coil-compose:3.6.3'                    // images / receipt previews
     implementation 'com.patrykandpatrick.vico:compose-m3:3.4.0'            // charts
 
-    // Legacy XML deps kept only until CameraActivity migrates to Compose on camera-chat
-    implementation 'androidx.appcompat:appcompat:1.8.0'
-    implementation 'com.google.android.material:material:1.14.0'
 
     implementation 'androidx.core:core-ktx:1.19.1'
     implementation 'androidx.exifinterface:exifinterface:1.4.2'
