@@ -37,6 +37,7 @@ object TextExtractor {
     )
 
     private const val MAX_OCR_SIDE = 2000
+    private const val MIN_OCR_SIDE = 1600
     private const val MAX_JPEG_SIDE = 1280
     private const val MAX_PDF_PAGES = 5
     private const val MAX_TEXT_BYTES = 512 * 1024
@@ -221,6 +222,17 @@ object TextExtractor {
                 if (scaled !== bmp) {
                     bmp.recycle()
                     bmp = scaled
+                }
+            }
+
+            // Small images (screenshots, web pictures) have ~7px letters; Tesseract needs ~20px+. Upscale up to 4x.
+            val small = maxOf(bmp.width, bmp.height)
+            if (small < MIN_OCR_SIDE) {
+                val k = minOf(4f, MAX_OCR_SIDE.toFloat() / small)
+                val up = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt(), (bmp.height * k).toInt(), true)
+                if (up !== bmp) {
+                    bmp.recycle()
+                    bmp = up
                 }
             }
 

@@ -99,4 +99,22 @@ class ReviewTest {
         assertEquals(listOf(2.0, 1.0, 1.0, 1.0), r.items.map { Math.round(it.qty * 1000) / 1000.0 })
         assertTrue(r.merchant, r.merchant.contains("Magnum"))
     }
+
+    @Test
+    fun lowQualityWebPhotoOfDnsReceipt() {
+        // Verbatim Tesseract output (PSM 6, bilinear 4x upscale as in the app) for a 250x500 web picture of a DNS receipt.
+        val text = javaClass.classLoader!!.getResource("dns_web_photo_ocr.txt").readText()
+        val r = parseLocalReceipt(text)
+        assertEquals(419900L, r.totalCents) // from the terminal slip line "Сумма (Руб): 4199.00"
+        assertTrue(r.items.none { it.sumCents == 0L })
+        assertTrue(r.items.none { it.name.startsWith("Сумма") })
+        val cal = Calendar.getInstance().apply { timeInMillis = r.dateMillis }
+        assertEquals(listOf(2023, Calendar.MAY, 2), listOf(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)))
+    }
+
+    @Test
+    fun cleanReceiptHasNoWarning() {
+        assertEquals("", parseLocalReceipt("ИП Иванов\nХлеб 1 x 230,00 = 230,00\nИТОГО: 230,00").warning)
+        assertTrue(parseLocalReceipt("ИП Иванов\nХлеб 1 x 230,00 = 230,00").warning.isNotEmpty())
+    }
 }

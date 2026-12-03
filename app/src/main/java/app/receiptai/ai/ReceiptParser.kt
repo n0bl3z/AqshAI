@@ -3,6 +3,7 @@ package app.receiptai.ai
 import app.receiptai.core.ParsedReceipt
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.math.abs
 import java.net.URLDecoder
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
@@ -18,13 +19,15 @@ private val totalLine = Regex(
     "^(?:ИТОГО(?:\\s+К\\s+ОПЛАТЕ)?|ИТОГ|К\\s+ОПЛАТЕ|TOTAL(?:\\s+DUE)?|БАРЛЫҒЫ|ЖИЫНЫ)(?=\\s|[:=]|$)[\\s:=]*(.*)$",
     RegexOption.IGNORE_CASE,
 )
+// Bank-terminal slip printed with the receipt: "Сумма (Руб): 4199.00". A fallback total, never an item.
+private val slipTotal = Regex("^(?:СУММА|AMOUNT)\\b[^0-9]*?($AMOUNT)\\s*$CURRENCY?$", RegexOption.IGNORE_CASE)
 private val amountOnly = Regex("^($AMOUNT)\\s*$CURRENCY?$", RegexOption.IGNORE_CASE)
 private val merchantLine = Regex("\\b(?:ТОО|ИП|ООО|АО|LLP)\\b", RegexOption.IGNORE_CASE)
 private val serviceLine = Regex(
     """^(?:(?:НДС|ФН|ФД|ФПД?|РНМ|ЗНМ|РН|БИН|ИНН|КПП|ККТ|РНККТ|ККМ|ОФД|ФИО)\b|""" +
         """(?:Кассир|Касса|Смена|Сдача|Оплата|Наличными|Наличные|Картой|Безналичными|Безналичные|""" +
         """Фискальный|Документ|Регистрационный|Заводской|Адрес|Телефон|Сайт|Дата|Время|Спасибо|""" +
-        """Скидка|Подытог|Подытоговая|Subtotal|Tax|Cashier|Cash|Change|Payment|Receipt|VAT|""" +
+        """Скидка|Комиссия|Подытог|Подытоговая|Subtotal|Tax|Cashier|Cash|Change|Payment|Receipt|VAT|""" +
         """Тауар|Кассирі|Қолма-қол|ҚҚС|Төлем)\b|(?:Кассовый\s+чек|Чек|Покупка|Приход|Возврат)\b|""" +
         """(?:Наименование|Наим\.)\s+(?:товара|позиции|количество|цена)|https?://|www\.)""",
     RegexOption.IGNORE_CASE,
@@ -116,6 +119,7 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
     var pendingName: String? = null
     var pendingTotal = false
     var fiscalTotal: Long? = null
+    var slip: Long? = null
     var qrTotal: Long? = null
     var qrDate: Long? = null
 
@@ -129,9 +133,17 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
         val line = labelPrefix.replaceFirst(rawLine, "").trimEnd('|', '*', ' ')
         val date = printedDate.find(line)?.value?.let(::parseReceiptDate)
         if (date != null && result.dateMillis == 0L) result.dateMillis = date
+        val slipMatch = slipTotal.matchEntire(line)
+        if (slipMatch != null) {
+            slip = slip ?: ocrNumber(slipMatch.groupValues[1])?.toCents()
+            pendingName = null
+            continue
+        }
         val total = totalLine.matchEntire(line)
         if (total != null) {
-            fiscalTotal = amountOnly.matchEntire(total.groupValues[1])?.groupValues?.get(1)
+            // OCR often reads the decimal point as "_" or "/": "4199_00".
+            val amount = total.groupValues[1].replace(Regex("(?<=[0-9])[_/](?=[0-9OoОо])"), ".")
+            fiscalTotal = amountOnly.matchEntire(amount)?.groupValues?.get(1)
                 ?.let(::ocrNumber)?.toCents() ?: fiscalTotal
             pendingTotal = total.groupValues[1].isBlank()
             pendingName = null
@@ -156,7 +168,7 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
         }
         val itemLine = lineNumber.replaceFirst(line, "")
         val item = parseItem(itemLine, pendingName)
-        if (item != null) {
+        if (item != null && item.sumCents > 0) {
             result.items.add(item)
             pendingName = null
         } else if (hasLetter.containsMatchIn(itemLine) && ocrNumber(itemLine) == null) {
@@ -170,7 +182,14 @@ internal fun parseLocalReceipt(rawText: String): ParsedReceipt {
     val itemsSum = result.itemsSum()
     // One misread digit in the total (0 -> 9) is likelier than every item line being wrong.
     val total = fiscalTotal?.takeUnless { result.items.size >= 2 && oneDigitOff(it, itemsSum) }
-    result.totalCents = qrTotal ?: total ?: itemsSum
+    result.totalCents = qrTotal ?: total ?: slip ?: itemsSum
+    result.warning = when {
+        qrTotal == null && fiscalTotal == null && slip == null ->
+            "Итог чека не найден, сумма посчитана по позициям. Проверьте её."
+        result.items.isNotEmpty() && abs(itemsSum - result.totalCents) * 100 > result.totalCents ->
+            "Позиции не сходятся с итогом: часть строк распознана неуверенно. Проверьте позиции."
+        else -> ""
+    }.let { if (it.isEmpty()) it else "$it Для плохих фото включите ИИ через API в настройках." }
     if (result.items.isEmpty() && (qrTotal != null || fiscalTotal != null)) {
         result.items.add(ParsedReceipt.Item(result.merchant.ifBlank { "Покупка" }, sumCents = result.totalCents))
     }
