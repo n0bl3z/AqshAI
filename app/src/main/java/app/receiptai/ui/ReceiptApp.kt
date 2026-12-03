@@ -3,25 +3,46 @@ package app.receiptai.ui
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -29,16 +50,21 @@ import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -46,15 +72,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleFloatingActionButton
-import androidx.compose.material3.ToggleFloatingActionButtonDefaults
-import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,17 +87,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -90,6 +124,7 @@ object Routes {
     const val ANALYTICS = "analytics"
     const val CHAT = "chat"
     const val PROFILE = "profile"
+    const val RECEIPTS = "receipts"
     const val RECEIPT = "receipt/{receiptId}"
     const val CATEGORIES = "categories"
     const val SETTINGS = "settings"
@@ -146,7 +181,6 @@ fun ReceiptApp(appViewModel: AppViewModel) {
     val isTopTab = currentRoute in setOf(Routes.HOME, Routes.ANALYTICS, Routes.CHAT, Routes.PROFILE)
     val imeVisible = WindowInsets.isImeVisible
     val showBottomBar = isTopTab && !(currentRoute == Routes.CHAT && imeVisible)
-    val showFabMenu = currentRoute == Routes.HOME || currentRoute == Routes.ANALYTICS
 
     LaunchedEffect(currentRoute) {
         fabMenuExpanded = false
@@ -168,197 +202,260 @@ fun ReceiptApp(appViewModel: AppViewModel) {
     }
 
     val noClipboardMsg = stringResource(R.string.error_clipboard_no_image)
-    val addEntryDesc = stringResource(R.string.add_entry)
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.HOME,
-                        onClick = { navigateTopTab(Routes.HOME) },
-                        icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_home), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = if (showBottomBar) Modifier.padding(bottom = 8.dp) else Modifier,
+                )
+            },
+            bottomBar = {
+                if (showBottomBar) {
+                    // 5-slot NavigationBar: 2 tabs, centered gap for the morphing "+" FAB, 2 tabs
+                    NavigationBar {
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.HOME,
+                            onClick = { navigateTopTab(Routes.HOME) },
+                            icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_home), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.ANALYTICS,
+                            onClick = { navigateTopTab(Routes.ANALYTICS) },
+                            icon = { Icon(painterResource(R.drawable.ic_nav_analytics), contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_analytics), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                        Spacer(modifier = Modifier.width(72.dp))
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.CHAT,
+                            onClick = { navigateTopTab(Routes.CHAT) },
+                            icon = { Icon(painterResource(R.drawable.ic_nav_chat), contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_chat), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.PROFILE,
+                            onClick = { navigateTopTab(Routes.PROFILE) },
+                            icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_profile), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
+            },
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    // The bottom bar already covers the gesture bar; inner screen Scaffolds must not pad it again.
+                    .consumeWindowInsets(innerPadding),
+            ) {
+                composable(Routes.HOME) {
+                    HomeScreen(
+                        selectedMonth = appState.selectedMonth,
+                        dataVersion = appState.dataVersion,
+                        onShiftMonth = { appViewModel.shiftMonth(it) },
+                        onOpenMonthPicker = { appViewModel.openMonthPicker() },
+                        onOpenChat = { navigateTopTab(Routes.CHAT) },
+                        onScanFirst = { launchScanner() },
+                        onOpenReceipt = { id -> navController.navigate(Routes.receipt(id)) },
+                        onOpenAllReceipts = { navController.navigate(Routes.RECEIPTS) },
                     )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.ANALYTICS,
-                        onClick = { navigateTopTab(Routes.ANALYTICS) },
-                        icon = { Icon(painterResource(R.drawable.ic_nav_analytics), contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_analytics), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                }
+                composable(Routes.ANALYTICS) {
+                    AnalyticsScreen(
+                        selectedMonth = appState.selectedMonth,
+                        dataVersion = appState.dataVersion,
+                        onShiftMonth = { appViewModel.shiftMonth(it) },
+                        onOpenMonthPicker = { appViewModel.openMonthPicker() },
+                        onAddIncome = { appViewModel.openAddIncomeDialog() },
+                        onDataChanged = { appViewModel.bumpDataVersion() },
                     )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.CHAT,
-                        onClick = { navigateTopTab(Routes.CHAT) },
-                        icon = { Icon(painterResource(R.drawable.ic_nav_chat), contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_chat), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                }
+                composable(Routes.CHAT) {
+                    ChatScreen(
+                        dataVersion = appState.dataVersion,
                     )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.PROFILE,
-                        onClick = { navigateTopTab(Routes.PROFILE) },
-                        icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_profile), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                }
+                composable(Routes.PROFILE) {
+                    ProfileScreen(
+                        dataVersion = appState.dataVersion,
+                        onOpenAllReceipts = { navController.navigate(Routes.RECEIPTS) },
+                        onOpenCategories = { navController.navigate(Routes.CATEGORIES) },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onCurrencyChanged = { appViewModel.bumpDataVersion() },
+                    )
+                }
+                composable(Routes.RECEIPTS) {
+                    ReceiptsScreen(
+                        dataVersion = appState.dataVersion,
+                        onOpenReceipt = { id -> navController.navigate(Routes.receipt(id)) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(
+                    route = Routes.RECEIPT,
+                    arguments = listOf(navArgument("receiptId") { type = NavType.LongType }),
+                ) { entry ->
+                    val receiptId = entry.arguments?.getLong("receiptId") ?: 0L
+                    ReceiptEditorScreen(
+                        receiptId = receiptId,
+                        onClose = { navController.popBackStack() },
+                        onSavedOrDeleted = {
+                            appViewModel.bumpDataVersion()
+                            navController.popBackStack()
+                        },
+                        onOpenAiSettings = { navController.navigate(Routes.SETTINGS) },
+                    )
+                }
+                composable(Routes.CATEGORIES) {
+                    CategoriesScreen(
+                        onBack = { navController.popBackStack() },
+                        onDataChanged = { appViewModel.bumpDataVersion() },
+                    )
+                }
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onSaved = {
+                            appViewModel.bumpDataVersion()
+                            navController.popBackStack()
+                        },
                     )
                 }
             }
-        },
-        floatingActionButton = {
-            if (showFabMenu) {
-                FloatingActionButtonMenu(
-                    expanded = fabMenuExpanded,
-                    button = {
-                        ToggleFloatingActionButton(
-                            checked = fabMenuExpanded,
-                            onCheckedChange = { fabMenuExpanded = it },
-                            modifier = Modifier.semantics {
-                                contentDescription = addEntryDesc
-                                stateDescription = if (fabMenuExpanded) "Открыто" else "Закрыто"
-                            },
-                        ) {
-                            val iconVector by remember {
-                                derivedStateOf {
-                                    if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add
-                                }
-                            }
-                            Icon(
-                                painter = rememberVectorPainter(iconVector),
-                                contentDescription = null,
-                                modifier = Modifier.animateIcon({ checkedProgress }),
-                            )
+        }
+
+        // Scrim behind the expanded centered "+" menu so tapping outside dismisses cleanly
+        AnimatedVisibility(
+            visible = showBottomBar && fabMenuExpanded,
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { fabMenuExpanded = false },
+                    ),
+            )
+        }
+
+        // Horizontally centered morphing "+" FloatingActionButtonMenu sitting cleanly over the NavigationBar center gap
+        if (showBottomBar) {
+            FloatingActionButtonMenu(
+                expanded = fabMenuExpanded,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+                button = {
+                    MorphingCenterFab(
+                        expanded = fabMenuExpanded,
+                        onToggle = { fabMenuExpanded = !fabMenuExpanded },
+                    )
+                },
+            ) {
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        appViewModel.openAddExpenseSheet()
+                    },
+                    icon = { Icon(Icons.Rounded.ShoppingCart, contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_quick_expense)) },
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        appViewModel.openAddIncomeDialog()
+                    },
+                    icon = { Icon(painterResource(R.drawable.ic_income), contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_add_income)) },
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        launchScanner()
+                    },
+                    icon = { Icon(painterResource(R.drawable.ic_camera), contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_scan_receipt)) },
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        pickPhotoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    icon = { Icon(painterResource(R.drawable.ic_photo), contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_pick_photo)) },
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        openDocLauncher.launch(arrayOf("application/pdf", "text/*", "image/*"))
+                    },
+                    icon = { Icon(painterResource(R.drawable.ic_document), contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_pick_doc)) },
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        val uri = readClipboardImageUri(context)
+                        if (uri != null) {
+                            appViewModel.processGalleryUri(uri)
+                        } else {
+                            appViewModel.showToast(noClipboardMsg)
                         }
                     },
-                ) {
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            launchScanner()
-                        },
-                        icon = { Icon(painterResource(R.drawable.ic_camera), contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_scan_receipt)) },
-                    )
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            pickPhotoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        icon = { Icon(painterResource(R.drawable.ic_photo), contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_pick_photo)) },
-                    )
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            openDocLauncher.launch(arrayOf("application/pdf", "text/*", "image/*"))
-                        },
-                        icon = { Icon(painterResource(R.drawable.ic_document), contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_pick_doc)) },
-                    )
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            val uri = readClipboardImageUri(context)
-                            if (uri != null) {
-                                appViewModel.processGalleryUri(uri)
-                            } else {
-                                appViewModel.showToast(noClipboardMsg)
-                            }
-                        },
-                        icon = { Icon(painterResource(R.drawable.ic_paste), contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_paste_photo)) },
-                    )
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            appViewModel.openManualReceipt()
-                        },
-                        icon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_manual)) },
-                    )
-                    FloatingActionButtonMenuItem(
-                        onClick = {
-                            fabMenuExpanded = false
-                            appViewModel.openAddIncomeDialog()
-                        },
-                        icon = { Icon(painterResource(R.drawable.ic_income), contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_add_income)) },
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Routes.HOME,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                // The bottom bar already covers the gesture bar; inner screen Scaffolds must not pad it again.
-                .consumeWindowInsets(innerPadding),
-        ) {
-            composable(Routes.HOME) {
-                HomeScreen(
-                    selectedMonth = appState.selectedMonth,
-                    dataVersion = appState.dataVersion,
-                    onShiftMonth = { appViewModel.shiftMonth(it) },
-                    onOpenChat = { navigateTopTab(Routes.CHAT) },
-                    onScanFirst = { launchScanner() },
-                    onOpenReceipt = { id -> navController.navigate(Routes.receipt(id)) },
+                    icon = { Icon(painterResource(R.drawable.ic_paste), contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_paste_photo)) },
                 )
-            }
-            composable(Routes.ANALYTICS) {
-                AnalyticsScreen(
-                    selectedMonth = appState.selectedMonth,
-                    dataVersion = appState.dataVersion,
-                    onShiftMonth = { appViewModel.shiftMonth(it) },
-                    onAddIncome = { appViewModel.openAddIncomeDialog() },
-                    onDataChanged = { appViewModel.bumpDataVersion() },
-                )
-            }
-            composable(Routes.CHAT) {
-                ChatScreen(
-                    dataVersion = appState.dataVersion,
-                )
-            }
-            composable(Routes.PROFILE) {
-                ProfileScreen(
-                    dataVersion = appState.dataVersion,
-                    onOpenCategories = { navController.navigate(Routes.CATEGORIES) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                    onCurrencyChanged = { appViewModel.bumpDataVersion() },
-                )
-            }
-            composable(
-                route = Routes.RECEIPT,
-                arguments = listOf(navArgument("receiptId") { type = NavType.LongType }),
-            ) { entry ->
-                val receiptId = entry.arguments?.getLong("receiptId") ?: 0L
-                ReceiptEditorScreen(
-                    receiptId = receiptId,
-                    onClose = { navController.popBackStack() },
-                    onSavedOrDeleted = {
-                        appViewModel.bumpDataVersion()
-                        navController.popBackStack()
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabMenuExpanded = false
+                        appViewModel.openManualReceipt()
                     },
-                    onOpenAiSettings = { navController.navigate(Routes.SETTINGS) },
-                )
-            }
-            composable(Routes.CATEGORIES) {
-                CategoriesScreen(
-                    onBack = { navController.popBackStack() },
-                    onDataChanged = { appViewModel.bumpDataVersion() },
-                )
-            }
-            composable(Routes.SETTINGS) {
-                SettingsScreen(
-                    onBack = { navController.popBackStack() },
-                    onSaved = {
-                        appViewModel.bumpDataVersion()
-                        navController.popBackStack()
-                    },
+                    icon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_manual)) },
                 )
             }
         }
+    }
+
+    if (appState.showMonthPicker) {
+        MonthPickerSheet(
+            selected = appState.selectedMonth,
+            onPick = { appViewModel.setMonth(it) },
+            onDismiss = { appViewModel.dismissMonthPicker() },
+        )
+    }
+
+    if (appState.showAddExpense) {
+        AddExpenseBottomSheet(
+            initialDateMillis = Formatters.defaultDateInMonth(appState.selectedMonth),
+            categories = appState.expenseCategories,
+            onDismiss = { appViewModel.dismissAddExpenseSheet() },
+            onSave = { dateMillis, cents, description, category ->
+                appViewModel.saveQuickExpense(dateMillis, cents, description, category)
+            },
+        )
+    }
+
+    if (appState.showAddIncome) {
+        AddIncomeBottomSheet(
+            initialDateMillis = Formatters.defaultDateInMonth(appState.selectedMonth),
+            onDismiss = { appViewModel.dismissAddIncomeDialog() },
+            onSave = { dateMillis, cents, note -> appViewModel.saveIncome(dateMillis, cents, note) },
+        )
     }
 
     appState.processingMessage?.let { message ->
@@ -413,19 +510,249 @@ fun ReceiptApp(appViewModel: AppViewModel) {
             },
         )
     }
+}
 
-    if (appState.showAddIncome) {
-        AddIncomeDialog(
-            initialDateMillis = Formatters.defaultDateInMonth(appState.selectedMonth),
-            onDismiss = { appViewModel.dismissAddIncomeDialog() },
-            onSave = { dateMillis, cents, note -> appViewModel.saveIncome(dateMillis, cents, note) },
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MorphingCenterFab(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val context = LocalContext.current
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+
+    val morph = remember {
+        Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle)
+    }
+    val morphProgress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "fab_morph",
+    )
+    val iconRotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "fab_icon_rot",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "fab_container_color",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (expanded) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "fab_content_color",
+    )
+
+    val idleRotation = if (animationsEnabled) {
+        val infinite = rememberInfiniteTransition(label = "fab_idle_spin")
+        val angle by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 28000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "fab_idle_angle",
         )
+        angle
+    } else {
+        0f
+    }
+
+    val addEntryDesc = stringResource(R.string.add_entry)
+    val stateDesc = stringResource(if (expanded) R.string.fab_menu_expanded else R.string.fab_menu_collapsed)
+    val morphShape = remember(morph, morphProgress) { MorphPolygonShape(morph, morphProgress) }
+
+    Box(
+        modifier = Modifier.size(60.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            onClick = onToggle,
+            shape = morphShape,
+            color = containerColor,
+            contentColor = contentColor,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .size(58.dp)
+                .graphicsLayer { rotationZ = idleRotation }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = addEntryDesc
+                    stateDescription = stateDesc
+                },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (morphProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .graphicsLayer { rotationZ = -idleRotation + iconRotation },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private class MorphPolygonShape(
+    private val morph: Morph,
+    private val progress: Float,
+) : Shape {
+    private val matrix = Matrix()
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = morph.toPath(progress = progress.coerceIn(0f, 1f))
+        matrix.reset()
+        matrix.scale(size.width, size.height)
+        path.transform(matrix)
+        path.translate(size.center - path.getBounds().center)
+        return Outline.Generic(path)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AddExpenseBottomSheet(
+    initialDateMillis: Long,
+    categories: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (dateMillis: Long, amountCents: Long, description: String, category: String) -> Unit,
+) {
+    var amountText by remember { mutableStateOf("") }
+    var descriptionText by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("") } // "" = Авто
+    var selectedDateMillis by remember { mutableLongStateOf(initialDateMillis) }
+    var amountError by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.sheet_expense_title), style = MaterialTheme.typography.headlineSmall)
+
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = {
+                    amountText = it
+                    amountError = false
+                },
+                label = { Text(stringResource(R.string.hint_income_amount)) },
+                isError = amountError,
+                supportingText = if (amountError) {
+                    { Text(stringResource(R.string.error_amount_positive)) }
+                } else null,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.titleLarge,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = descriptionText,
+                onValueChange = { descriptionText = it },
+                label = { Text(stringResource(R.string.hint_expense_what)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Text(
+                text = stringResource(R.string.hint_item_category),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                FilterChip(
+                    selected = selectedCategory.isEmpty(),
+                    onClick = { selectedCategory = "" },
+                    label = { Text(stringResource(R.string.label_category_auto)) },
+                )
+                for (cat in categories) {
+                    FilterChip(
+                        selected = selectedCategory.equals(cat, ignoreCase = true),
+                        onClick = { selectedCategory = cat },
+                        label = { Text(cat) },
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(Formatters.formatDate(selectedDateMillis))
+            }
+
+            Button(
+                onClick = {
+                    val cents = Formatters.parseCents(amountText)
+                    if (cents <= 0L) {
+                        amountError = true
+                    } else {
+                        onSave(selectedDateMillis, cents, descriptionText, selectedCategory)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { selectedDateMillis = it }
+                        showDatePicker = false
+                    },
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddIncomeDialog(
+fun AddIncomeBottomSheet(
     initialDateMillis: Long,
     onDismiss: () -> Unit,
     onSave: (Long, Long, String) -> Unit,
@@ -436,52 +763,54 @@ fun AddIncomeDialog(
     var amountError by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.dialog_income_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = {
-                        amountText = it
-                        amountError = false
-                    },
-                    label = { Text(stringResource(R.string.hint_income_amount)) },
-                    isError = amountError,
-                    supportingText = if (amountError) {
-                        { Text(stringResource(R.string.error_amount_positive)) }
-                    } else null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    label = { Text(stringResource(R.string.hint_income_note)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(Formatters.formatDate(selectedDateMillis))
-                }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.dialog_income_title), style = MaterialTheme.typography.headlineSmall)
+
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = {
+                    amountText = it
+                    amountError = false
+                },
+                label = { Text(stringResource(R.string.hint_income_amount)) },
+                isError = amountError,
+                supportingText = if (amountError) {
+                    { Text(stringResource(R.string.error_amount_positive)) }
+                } else null,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.titleLarge,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                label = { Text(stringResource(R.string.hint_income_note)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(Formatters.formatDate(selectedDateMillis))
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        },
-        confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     val cents = Formatters.parseCents(amountText)
                     if (cents <= 0L) {
@@ -490,11 +819,14 @@ fun AddIncomeDialog(
                         onSave(selectedDateMillis, cents, noteText)
                     }
                 },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
             ) {
                 Text(stringResource(R.string.action_save))
             }
-        },
-    )
+        }
+    }
 
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)

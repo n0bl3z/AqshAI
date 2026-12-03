@@ -29,16 +29,30 @@
     <string name="untitled_merchant">Без названия</string>
     <string name="prev_month">Предыдущий месяц</string>
     <string name="next_month">Следующий месяц</string>
+    <string name="pick_month">Выбрать месяц</string>
+    <string name="action_all_short">Все</string>
+    <string name="profile_row_all_receipts">Все чеки</string>
+    <string name="profile_row_all_receipts_sub">Всего записей: %1$d</string>
     <string name="add_entry">Добавить запись</string>
+    <string name="fab_menu_expanded">Меню открыто</string>
+    <string name="fab_menu_collapsed">Меню закрыто</string>
     <string name="action_back">Назад</string>
 
     <!-- FAB menu actions -->
+    <string name="action_quick_expense">Расход</string>
+    <string name="action_add_income">Доход</string>
     <string name="action_scan_receipt">Сканировать чек</string>
     <string name="action_pick_photo">Из галереи</string>
     <string name="action_paste_photo">Вставить из буфера</string>
     <string name="action_pick_doc">PDF / документ</string>
-    <string name="action_manual">Ввести вручную</string>
-    <string name="action_add_income">Доход</string>
+    <string name="action_manual">Вручную (подробный чек)</string>
+
+    <!-- Quick expense sheet -->
+    <string name="sheet_expense_title">Быстрый расход</string>
+    <string name="hint_expense_what">Что или где (кофе, такси…)</string>
+    <string name="label_category_auto">Авто</string>
+    <string name="label_expense_default">Расход</string>
+    <string name="toast_expense_saved">Расход сохранён</string>
 
     <!-- OCR & AI pipeline -->
     <string name="recognizing_receipt">Распознаю чек…</string>

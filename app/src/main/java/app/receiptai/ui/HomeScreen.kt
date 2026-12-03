@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +48,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
@@ -159,9 +161,11 @@ fun HomeScreen(
     selectedMonth: YearMonth,
     dataVersion: Long,
     onShiftMonth: (Long) -> Unit,
+    onOpenMonthPicker: () -> Unit,
     onOpenChat: () -> Unit,
     onScanFirst: () -> Unit,
     onOpenReceipt: (Long) -> Unit,
+    onOpenAllReceipts: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -182,6 +186,7 @@ fun HomeScreen(
                         month = selectedMonth,
                         onPrev = { onShiftMonth(-1) },
                         onNext = { onShiftMonth(1) },
+                        onPickMonth = onOpenMonthPicker,
                     )
                 },
                 scrollBehavior = scrollBehavior,
@@ -214,7 +219,10 @@ fun HomeScreen(
 
             if (state.rows.isEmpty()) {
                 item(key = "empty_state") {
-                    HomeEmptyState(onScanFirst = onScanFirst)
+                    HomeEmptyState(
+                        onScanFirst = onScanFirst,
+                        onOpenAllReceipts = onOpenAllReceipts,
+                    )
                 }
             } else {
                 item(key = "receipts_header") {
@@ -239,6 +247,10 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                             )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        TextButton(onClick = onOpenAllReceipts) {
+                            Text(stringResource(R.string.action_all_short))
                         }
                     }
                 }
@@ -274,6 +286,7 @@ fun MonthStepperActions(
     month: YearMonth,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    onPickMonth: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPrev) {
@@ -282,12 +295,22 @@ fun MonthStepperActions(
                 contentDescription = stringResource(R.string.prev_month),
             )
         }
-        Text(
-            text = Formatters.monthTitle(month),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        TextButton(
+            onClick = onPickMonth,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Text(
+                text = Formatters.monthTitle(month),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.Rounded.ArrowDropDown,
+                contentDescription = stringResource(R.string.pick_month),
+                modifier = Modifier.size(18.dp),
+            )
+        }
         IconButton(onClick = onNext) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -446,7 +469,10 @@ private fun AiInsightCard(
 }
 
 @Composable
-private fun HomeEmptyState(onScanFirst: () -> Unit) {
+private fun HomeEmptyState(
+    onScanFirst: () -> Unit,
+    onOpenAllReceipts: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -479,6 +505,10 @@ private fun HomeEmptyState(onScanFirst: () -> Unit) {
             Icon(painterResource(R.drawable.ic_camera), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text(stringResource(R.string.cta_scan_first_receipt))
+        }
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onOpenAllReceipts) {
+            Text(stringResource(R.string.profile_row_all_receipts))
         }
     }
 }

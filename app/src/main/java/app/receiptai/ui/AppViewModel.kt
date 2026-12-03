@@ -9,6 +9,7 @@ import app.receiptai.ai.Analyzers
 import app.receiptai.core.ParsedReceipt
 import app.receiptai.data.AppDatabase
 import app.receiptai.data.Income
+import app.receiptai.data.Repo
 import app.receiptai.data.Source
 import app.receiptai.input.TextExtractor
 import kotlinx.coroutines.CancellationException
@@ -35,7 +36,10 @@ data class AppUiState(
     val processingMessage: String? = null,
     val recognizeError: RecognizeError? = null,
     val showDraftRestore: Boolean = false,
+    val showMonthPicker: Boolean = false,
     val showAddIncome: Boolean = false,
+    val showAddExpense: Boolean = false,
+    val expenseCategories: List<String> = emptyList(),
     val pendingOpenEditorId: Long? = null,
     val toastMessage: String? = null,
 )
@@ -49,6 +53,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shiftMonth(delta: Long) {
         _state.update { it.copy(selectedMonth = it.selectedMonth.plusMonths(delta)) }
+    }
+
+    fun setMonth(month: YearMonth) {
+        _state.update { it.copy(selectedMonth = month, showMonthPicker = false) }
+    }
+
+    fun openMonthPicker() {
+        _state.update { it.copy(showMonthPicker = true) }
+    }
+
+    fun dismissMonthPicker() {
+        _state.update { it.copy(showMonthPicker = false) }
     }
 
     fun bumpDataVersion() {
@@ -106,6 +122,58 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     dataVersion = it.dataVersion + 1L,
                     toastMessage = app.getString(R.string.toast_income_saved),
                 )
+            }
+        }
+    }
+
+    fun openAddExpenseSheet() {
+        _state.update { it.copy(showAddExpense = true) }
+        viewModelScope.launch {
+            val categories = withContext(Dispatchers.IO) {
+                AppDatabase.get(app).dao().categories().map { it.name }
+            }
+            _state.update { it.copy(expenseCategories = categories) }
+        }
+    }
+
+    fun dismissAddExpenseSheet() {
+        _state.update { it.copy(showAddExpense = false) }
+    }
+
+    fun saveQuickExpense(dateMillis: Long, amountCents: Long, description: String, category: String) {
+        _state.update { it.copy(showAddExpense = false) }
+        viewModelScope.launch {
+            val cleanDesc = description.trim()
+            val title = cleanDesc.ifEmpty { app.getString(R.string.label_expense_default) }
+            val currency = Formatters.defaultCurrency(app)
+            val parsed = ParsedReceipt(
+                merchant = title,
+                dateMillis = dateMillis,
+                totalCents = amountCents,
+                currency = currency,
+                rawText = "",
+                items = mutableListOf(
+                    ParsedReceipt.Item(
+                        name = title,
+                        qty = 1.0,
+                        sumCents = amountCents,
+                        category = category.trim(),
+                    ),
+                ),
+            )
+            try {
+                Repo.saveReceipt(app, parsed, Source.MANUAL, null)
+                _state.update {
+                    it.copy(
+                        dataVersion = it.dataVersion + 1L,
+                        toastMessage = app.getString(R.string.toast_expense_saved),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val reason = t.localizedMessage?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                _state.update { it.copy(toastMessage = app.getString(R.string.error_save_receipt, reason)) }
             }
         }
     }
